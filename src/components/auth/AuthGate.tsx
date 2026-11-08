@@ -111,7 +111,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { full_name: fullName.trim() } },
+          options: {
+            data: { full_name: fullName.trim() },
+            // Return confirmation links to the exact app origin (Codespaces preview or deployed app),
+            // rather than Supabase's potentially stale default Site URL such as localhost:3000.
+            emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+          },
         });
         if (error) throw error;
         if (!data.session) {
