@@ -132,8 +132,9 @@ export const getSupabaseClient = (): SupabaseClient | null => {
     const { key } = getSupabaseAnonKey();
     supabaseClientInstance = createClient(config.url, key, {
       auth: {
-        persistSession: false,
-        autoRefreshToken: false,
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
       },
     });
   }
