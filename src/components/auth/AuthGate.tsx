@@ -62,7 +62,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     } finally {
       setBusy(false);
     }
-  }, [supabase, loadMemberships, acceptPendingInvitation]);
+  }, [supabase, loadMemberships]);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -88,7 +88,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       }
     });
     return () => { mounted = false; listener.subscription.unsubscribe(); };
-  }, [supabase, loadMemberships]);
+  }, [supabase, loadMemberships, acceptPendingInvitation]);
 
   const handleAuth = async (event: FormEvent) => {
     event.preventDefault();
@@ -113,14 +113,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               email: data.user.email,
             });
             await acceptPendingInvitation(data.user as AuthUser);
-            await acceptPendingInvitation(data.user as AuthUser);
-        await loadMemberships(data.user as AuthUser);
+            await loadMemberships(data.user as AuthUser);
           }
         }
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
         setUser(data.user as AuthUser);
+        await acceptPendingInvitation(data.user as AuthUser);
         await loadMemberships(data.user as AuthUser);
       }
     } catch (error) {
