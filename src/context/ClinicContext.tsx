@@ -79,6 +79,7 @@ interface ClinicContextType {
 
   // Patient Subsystem
   patients: Patient[];
+  patientsLoading: boolean;
   filteredPatients: Patient[];
   selectedPatientId: string | null;
   setSelectedPatientId: (id: string | null) => void;
@@ -253,6 +254,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     let active = true;
     if (!organisationId) { setPatientsLoading(false); return; }
+    setPatients([]);
     setPatientsLoading(true);
     listClinicPatients(organisationId)
       .then(rows => { if (active) setPatients(rows); })
@@ -813,6 +815,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCurrentStaffId,
         staffList,
         patients,
+        patientsLoading,
         filteredPatients,
         selectedPatientId,
         setSelectedPatientId,
