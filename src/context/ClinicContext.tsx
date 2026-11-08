@@ -5,6 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { createClinicPatient, listClinicPatients } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -84,7 +85,7 @@ interface ClinicContextType {
   activePatient: Patient | null;
   patientSearchQuery: string;
   setPatientSearchQuery: (query: string) => void;
-  registerPatient: (patient: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>) => Patient;
+  registerPatient: (patient: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>) => Promise<Patient>;
   updatePatient: (patientId: string, updates: Partial<Patient>) => void;
   patientProfileTab: string;
   setPatientProfileTab: (tab: string) => void;
@@ -166,6 +167,7 @@ const ClinicContext = createContext<ClinicContextType | undefined>(undefined);
 const LOCAL_STORAGE_KEY = 'clinicos_storage_v1';
 
 export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const organisationId = typeof window !== 'undefined' ? localStorage.getItem('clinicos_active_org') : null;
   // Navigation & Location
   const [activePage, setActivePage] = useState<NavigationPage>('dashboard');
   const [selectedLocationId, setSelectedLocationId] = useState<string>('all');
@@ -177,9 +179,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Patients
   const [patients, setPatients] = useState<Patient[]>(() => {
+    if (typeof window !== 'undefined' && localStorage.getItem('clinicos_active_org')) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_patients`);
     return saved ? JSON.parse(saved) : SEED_PATIENTS;
   });
+  const [patientsLoading, setPatientsLoading] = useState(Boolean(organisationId));
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [patientSearchQuery, setPatientSearchQuery] = useState<string>('');
   const [patientProfileTab, setPatientProfileTab] = useState<string>('overview');
@@ -245,10 +249,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isNewPatientOpen, setIsNewPatientOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Sync state to LocalStorage
+  // Real clinic workspaces load from Supabase. Demo mode alone uses localStorage seed data.
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_patients`, JSON.stringify(patients));
-  }, [patients]);
+    let active = true;
+    if (!organisationId) { setPatientsLoading(false); return; }
+    setPatientsLoading(true);
+    listClinicPatients(organisationId)
+      .then(rows => { if (active) setPatients(rows); })
+      .catch(error => {
+        if (active) {
+          setPatients([]);
+          showToast('error', 'Patient records could not be loaded', error instanceof Error ? error.message : 'Check clinic access and database migration.');
+        }
+      })
+      .finally(() => { if (active) setPatientsLoading(false); });
+    return () => { active = false; };
+  }, [organisationId]);
+
+  useEffect(() => {
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_patients`, JSON.stringify(patients));
+  }, [patients, organisationId]);
 
   useEffect(() => {
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_appts`, JSON.stringify(appointments));
@@ -356,9 +376,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [appointments, selectedLocationId]);
 
   // Actions
-  const registerPatient = (
+  const registerPatient = async (
     patientData: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>
-  ): Patient => {
+  ): Promise<Patient> => {
+    if (organisationId) {
+      const newPatient = await createClinicPatient(organisationId, patientData);
+      setPatients(prev => [newPatient, ...prev]);
+      addAuditLog('New Patient Registered', 'Patient CRM', `Registered ${newPatient.firstName} ${newPatient.lastName} (${newPatient.chartNumber})`);
+      showToast('success', 'Patient Registered', `${newPatient.firstName} ${newPatient.lastName} added to clinic database.`);
+      return newPatient;
+    }
     const prefix = patientData.assignedLocationId === 'loc-vancouver' ? 'BC' : 'ON';
     const randNum = Math.floor(10000 + Math.random() * 90000);
     const newPatient: Patient = {
