@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientContact } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -87,7 +87,7 @@ interface ClinicContextType {
   patientSearchQuery: string;
   setPatientSearchQuery: (query: string) => void;
   registerPatient: (patient: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>) => Promise<Patient>;
-  updatePatient: (patientId: string, updates: Partial<Patient>) => void;
+  updatePatient: (patientId: string, updates: Partial<Patient>) => Promise<void>;
   patientProfileTab: string;
   setPatientProfileTab: (tab: string) => void;
 
@@ -403,12 +403,24 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return newPatient;
   };
 
-  const updatePatient = (patientId: string, updates: Partial<Patient>) => {
+  const updatePatient = async (patientId: string, updates: Partial<Patient>) => {
+    if (organisationId) {
+      const current = patients.find((patient) => patient.id === patientId);
+      if (!current) throw new Error('Patient not found in the active clinic.');
+      const merged = { ...current, ...updates };
+      if (updates.phone !== undefined || updates.email !== undefined || updates.address !== undefined) {
+        await updateClinicPatientContact(organisationId, patientId, {
+          phone: merged.phone,
+          email: merged.email,
+          address: merged.address,
+        });
+      }
+    }
     setPatients((prev) =>
       prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p))
     );
     addAuditLog('Patient Record Updated', 'Patient CRM', `Modified record for patient ID ${patientId}`);
-    showToast('success', 'Patient Updated', 'Patient information successfully updated.');
+    showToast('success', 'Patient Updated', 'Patient information successfully saved.');
   };
 
   const createAppointment = (apptData: Omit<Appointment, 'id'>): Appointment => {
