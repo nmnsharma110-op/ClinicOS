@@ -84,3 +84,12 @@ create index if not exists appointments_org_start_at_idx
   on public.appointments (organisation_id, start_at);
 create index if not exists appointments_org_location_start_at_idx
   on public.appointments (organisation_id, location_id, start_at);
+
+-- Every existing clinic needs a real location before appointments can be booked.
+insert into public.locations (organisation_id, name, timezone)
+select o.id, o.name || ' - Main Clinic', 'America/Toronto'
+from public.organisations o
+where not exists (
+  select 1 from public.locations l
+  where l.organisation_id = o.id
+);
