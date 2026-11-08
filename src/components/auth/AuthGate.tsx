@@ -28,6 +28,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [organisationName, setOrganisationName] = useState('');
   const [message, setMessage] = useState('');
   const [membershipError, setMembershipError] = useState('');
+  const [pendingConfirmation, setPendingConfirmation] = useState(false);
 
   const loadMemberships = useCallback(async (authUser: AuthUser) => {
     if (!supabase) return;
@@ -120,6 +121,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         });
         if (error) throw error;
         if (!data.session) {
+          setPendingConfirmation(true);
           setMessage('Check your email to confirm your account. Then return here and sign in.');
         } else {
           setUser(data.user as AuthUser);
@@ -143,6 +145,25 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to authenticate. Please try again.');
     } finally { setBusy(false); }
+  };
+
+  const resendConfirmation = async () => {
+    if (!supabase || !email.trim()) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (error) throw error;
+      setMessage('A new confirmation email has been requested. Check your inbox and spam folder.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not resend the confirmation email.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const createClinic = async (event: FormEvent) => {
@@ -209,6 +230,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <label className="block text-sm font-medium text-slate-700">Work email<input required type="email" className={inputClass + " mt-1"} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@clinic.com" /></label>
           <label className="block text-sm font-medium text-slate-700">Password<input required type="password" minLength={8} className={inputClass + " mt-1"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
           {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{message}</p>}
+          {pendingConfirmation && mode === 'signup' && (
+            <button type="button" onClick={() => void resendConfirmation()} disabled={busy || !email.trim()} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+              {busy ? 'Sending…' : 'Resend confirmation email'}
+            </button>
+          )}
           <button disabled={busy} className={buttonClass}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in to ClinicOS' : 'Create account'}</button>
           <p className="text-center text-xs leading-5 text-slate-400">Access is limited to authenticated clinic members. Staff accounts must be added to a clinic by an administrator.</p>
         </form>
