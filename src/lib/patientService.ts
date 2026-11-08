@@ -137,3 +137,29 @@ export const createClinicPatient = async (
   if (error) throw error;
   return toPatient(data as DbPatient);
 };
+
+
+export const updateClinicPatientContact = async (
+  organisationId: string,
+  patientId: string,
+  updates: Pick<Patient, 'phone' | 'email' | 'address'>
+): Promise<void> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase
+    .from('patients')
+    .update({
+      phone: updates.phone || null,
+      email: updates.email || null,
+      address: updates.address.street || null,
+      city: updates.address.city || null,
+      province: updates.address.province || null,
+      postal_code: updates.address.postalCode || null,
+    })
+    .eq('id', patientId)
+    .eq('organisation_id', organisationId)
+    .select('id')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Patient was not found in this clinic or you do not have permission to update it.');
+};
