@@ -65,6 +65,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, [supabase, loadMemberships]);
 
   useEffect(() => {
+    if (activeOrg) localStorage.setItem('clinicos_active_org', activeOrg);
+    else localStorage.removeItem('clinicos_active_org');
+  }, [activeOrg]);
+
+  useEffect(() => {
     if (!supabase) { setLoading(false); return; }
     let mounted = true;
     supabase.auth.getSession().then(async ({ data }) => {
