@@ -40,7 +40,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setMembershipError('');
     const rows = (data || []) as unknown as Membership[];
     setMemberships(rows);
-    setActiveOrg(current => rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === current) ? current : '');
+    const selected = rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === localStorage.getItem('clinicos_active_org')) ? localStorage.getItem('clinicos_active_org')! : '';
+    if (selected) localStorage.setItem('clinicos_active_org', selected);
+    else localStorage.removeItem('clinicos_active_org');
+    setActiveOrg(selected);
   }, [supabase]);
 
   const acceptPendingInvitation = useCallback(async (authUser: AuthUser) => {
@@ -91,6 +94,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       } else {
         setMemberships([]);
         setActiveOrg('');
+        localStorage.removeItem('clinicos_active_org');
       }
     });
     return () => { mounted = false; listener.subscription.unsubscribe(); };
@@ -205,7 +209,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   if (!activeOrg || memberships.length > 1) return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6"><div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><h1 className="text-xl font-bold text-slate-900">Choose your clinic</h1><p className="mt-2 text-sm text-slate-500">Your account has access to more than one workspace.</p><div className="mt-5 space-y-2">{memberships.map(m => <button key={m.organisation_id} onClick={() => setActiveOrg(m.organisation_id)} className="w-full rounded-xl border border-slate-200 p-4 text-left hover:border-indigo-400"><span className="block font-semibold text-slate-900">{m.organisations?.name || 'Clinic workspace'}</span><span className="mt-1 block text-xs capitalize text-slate-500">{m.role}</span></button>)}</div><button onClick={() => void supabase.auth.signOut()} className="mt-5 text-sm text-slate-500">Sign out</button></div></div>
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6"><div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><h1 className="text-xl font-bold text-slate-900">Choose your clinic</h1><p className="mt-2 text-sm text-slate-500">Your account has access to more than one workspace.</p><div className="mt-5 space-y-2">{memberships.map(m => <button key={m.organisation_id} onClick={() => { localStorage.setItem('clinicos_active_org', m.organisation_id); setActiveOrg(m.organisation_id); }} className="w-full rounded-xl border border-slate-200 p-4 text-left hover:border-indigo-400"><span className="block font-semibold text-slate-900">{m.organisations?.name || 'Clinic workspace'}</span><span className="mt-1 block text-xs capitalize text-slate-500">{m.role}</span></button>)}</div><button onClick={() => void supabase.auth.signOut()} className="mt-5 text-sm text-slate-500">Sign out</button></div></div>
   );
 
   return <>{children}</>;
