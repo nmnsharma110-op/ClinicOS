@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients, updateClinicPatientContact } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientContact, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -94,8 +94,8 @@ interface ClinicContextType {
   // Appointments Subsystem
   appointments: Appointment[];
   filteredAppointments: Appointment[];
-  createAppointment: (appt: Omit<Appointment, 'id'>) => Appointment;
-  updateAppointmentStatus: (id: string, status: AppointmentStatus) => void;
+  createAppointment: (appt: Omit<Appointment, 'id'>) => Promise<Appointment>;
+  updateAppointmentStatus: (id: string, status: AppointmentStatus) => Promise<void>;
   updateAppointment: (id: string, updates: Partial<Appointment>) => void;
   cancelAppointment: (id: string, reason?: string) => void;
 
@@ -172,10 +172,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Navigation & Location
   const [activePage, setActivePage] = useState<NavigationPage>('dashboard');
   const [selectedLocationId, setSelectedLocationId] = useState<string>('all');
-  const [locations] = useState<ClinicLocation[]>(SEED_LOCATIONS);
+  const [locations, setLocations] = useState<ClinicLocation[]>(SEED_LOCATIONS);
 
   // Staff
-  const [staffList] = useState<StaffMember[]>(SEED_STAFF);
+  const [staffList, setStaffList] = useState<StaffMember[]>(SEED_STAFF);
   const [currentStaffId, setCurrentStaffId] = useState<string>('staff-1');
 
   // Patients
@@ -190,10 +190,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [patientProfileTab, setPatientProfileTab] = useState<string>('overview');
 
   // Appointments
-  const [appointments, setAppointments] = useState<Appointment[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_appts`);
-    return saved ? JSON.parse(saved) : SEED_APPOINTMENTS;
-  });
+  const [appointments, setAppointments] = useState<Appointment[]>(() => organisationId ? [] : (() => { const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_appts`); return saved ? JSON.parse(saved) : SEED_APPOINTMENTS; })());
 
   // Odontogram & Clinical Records
   const [toothRecords, setToothRecords] = useState<Record<string, ToothRecord[]>>(() => {
@@ -251,6 +248,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Real clinic workspaces load from Supabase. Demo mode alone uses localStorage seed data.
+  useEffect(() => {
+    let active = true;
+    if (!organisationId) return;
+    Promise.all([
+      listClinicLocations(organisationId),
+      listClinicStaff(organisationId),
+      listClinicAppointments(organisationId),
+    ]).then(([clinicLocations, clinicStaff, clinicAppointments]) => {
+      if (!active) return;
+      setLocations(clinicLocations);
+      setStaffList(clinicStaff);
+      setAppointments(clinicAppointments);
+      setSelectedLocationId(clinicLocations[0]?.id || 'all');
+      setCurrentStaffId(clinicStaff[0]?.id || '');
+    }).catch(error => {
+      if (active) showToast('error', 'Scheduling data could not be loaded', error instanceof Error ? error.message : 'Check clinic permissions.');
+    });
+    return () => { active = false; };
+  }, [organisationId]);
+
   useEffect(() => {
     let active = true;
     if (!organisationId) { setPatientsLoading(false); return; }
@@ -423,34 +440,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('success', 'Patient Updated', 'Patient information successfully saved.');
   };
 
-  const createAppointment = (apptData: Omit<Appointment, 'id'>): Appointment => {
-    const newAppt: Appointment = {
-      ...apptData,
-      id: `apt-${Date.now()}`,
-    };
+  const createAppointment = async (apptData: Omit<Appointment, 'id'>): Promise<Appointment> => {
+    const newAppt = organisationId
+      ? await createClinicAppointment(organisationId, apptData)
+      : { ...apptData, id: `apt-${Date.now()}` };
     setAppointments((prev) => [newAppt, ...prev]);
-    // Also update patient's next visit if it's the closest future
-    if (apptData.patientId) {
-      updatePatient(apptData.patientId, { nextVisit: apptData.date });
-    }
+    if (apptData.patientId && !organisationId) void updatePatient(apptData.patientId, { nextVisit: apptData.date });
     addAuditLog('Appointment Scheduled', 'Patient CRM', `Booked ${newAppt.serviceType} for ${newAppt.patientName} on ${newAppt.date} at ${newAppt.startTime}`);
     showToast('success', 'Appointment Scheduled', `${newAppt.patientName} booked for ${newAppt.date} at ${newAppt.startTime}`);
     return newAppt;
   };
 
-  const updateAppointmentStatus = (id: string, status: AppointmentStatus) => {
-    setAppointments((prev) =>
-      prev.map((a) => {
-        if (a.id === id) {
-          const updates: Partial<Appointment> = { status };
-          if (status === 'Checked in' && !a.checkedInTime) {
-            updates.checkedInTime = new Date().toTimeString().substring(0, 5);
-          }
-          return { ...a, ...updates };
-        }
-        return a;
-      })
-    );
+  const updateAppointmentStatus = async (id: string, status: AppointmentStatus) => {
+    if (organisationId) await persistClinicAppointmentStatus(organisationId, id, status);
+    setAppointments((prev) => prev.map((a) => {
+      if (a.id !== id) return a;
+      return { ...a, status, ...(status === 'Checked in' && !a.checkedInTime ? { checkedInTime: new Date().toTimeString().substring(0, 5) } : {}) };
+    }));
     addAuditLog('Appointment Status Changed', 'Patient CRM', `Updated appointment ${id} to ${status}`);
     showToast('info', 'Status Updated', `Appointment marked as ${status}`);
   };
