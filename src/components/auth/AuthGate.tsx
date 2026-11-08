@@ -13,7 +13,9 @@ const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3
 const buttonClass = "w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [configVersion, setConfigVersion] = useState(0);\n  const [publishableKey, setPublishableKey] = useState('');\n  const supabase = getSupabaseClient();
+  const [, setConfigVersion] = useState(0);
+  const [publishableKey, setPublishableKey] = useState('');
+  const supabase = getSupabaseClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [activeOrg, setActiveOrg] = useState<string>('');
