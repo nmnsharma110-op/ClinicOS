@@ -69,3 +69,67 @@ create policy "Clinical users can update patient medical history"
         and p.organisation_id = patient_medical_history.organisation_id
     )
   );
+
+-- Atomic patient + medical-history creation. No browser-side service credentials required.
+create or replace function public.create_patient_record(p_patient jsonb, p_medical_history jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_patient public.patients%rowtype;
+  v_org uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  v_org := nullif(p_patient ->> 'organisation_id', '')::uuid;
+  if v_org is null or not public.is_org_clinical_user(v_org) then
+    raise exception 'You do not have permission to register patients in this clinic';
+  end if;
+  if coalesce(p_patient ->> 'first_name', '') = '' or coalesce(p_patient ->> 'last_name', '') = '' then
+    raise exception 'Patient first and last name are required';
+  end if;
+
+  insert into public.patients (
+    organisation_id, location_id, first_name, last_name, date_of_birth, gender,
+    email, phone, address, city, province, postal_code,
+    preferred_contact_method, preferred_channel, status, chart_number,
+    emergency_contact, dental_history, insurance_details, consents,
+    outstanding_balance, created_by
+  ) values (
+    v_org, nullif(p_patient ->> 'location_id', '')::uuid,
+    p_patient ->> 'first_name', p_patient ->> 'last_name',
+    nullif(p_patient ->> 'date_of_birth', '')::date, p_patient ->> 'gender',
+    nullif(p_patient ->> 'email', ''), nullif(p_patient ->> 'phone', ''),
+    p_patient ->> 'address', p_patient ->> 'city', p_patient ->> 'province',
+    p_patient ->> 'postal_code', p_patient ->> 'preferred_contact_method',
+    p_patient ->> 'preferred_channel',
+    coalesce(nullif(p_patient ->> 'status', ''), 'new_patient'),
+    p_patient ->> 'chart_number',
+    coalesce(p_patient -> 'emergency_contact', '{}'::jsonb),
+    coalesce(p_patient -> 'dental_history', '{}'::jsonb),
+    coalesce(p_patient -> 'insurance_details', '{}'::jsonb),
+    coalesce(p_patient -> 'consents', '{}'::jsonb),
+    coalesce(nullif(p_patient ->> 'outstanding_balance', '')::numeric, 0),
+    auth.uid()
+  ) returning * into v_patient;
+
+  insert into public.patient_medical_history (
+    patient_id, organisation_id, medical_conditions, allergies,
+    current_medications, medical_alerts, additional_notes, recorded_by
+  ) values (
+    v_patient.id, v_org,
+    p_medical_history ->> 'medical_conditions',
+    p_medical_history ->> 'allergies',
+    p_medical_history ->> 'current_medications',
+    p_medical_history ->> 'medical_alerts',
+    p_medical_history ->> 'additional_notes',
+    auth.uid()
+  );
+
+  return to_jsonb(v_patient);
+end;
+$$;
+
+revoke all on function public.create_patient_record(jsonb, jsonb) from public, anon;
+grant execute on function public.create_patient_record(jsonb, jsonb) to authenticated;
