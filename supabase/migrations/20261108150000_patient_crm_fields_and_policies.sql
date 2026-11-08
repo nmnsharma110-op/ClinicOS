@@ -38,6 +38,9 @@ create policy "Members can create organisation patients" on public.patients
   );
 
 -- Medical history is separately protected and tied to the same organisation/patient.
+drop policy if exists "Clinical staff can create medical history" on public.patient_medical_history;
+drop policy if exists "Clinical staff can update medical history" on public.patient_medical_history;
+drop policy if exists "Clinical staff can view medical history" on public.patient_medical_history;
 drop policy if exists "Clinical users can view patient medical history" on public.patient_medical_history;
 drop policy if exists "Clinical users can create patient medical history" on public.patient_medical_history;
 drop policy if exists "Clinical users can update patient medical history" on public.patient_medical_history;
