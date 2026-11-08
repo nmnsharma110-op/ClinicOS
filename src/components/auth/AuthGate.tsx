@@ -1,5 +1,5 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
-import { getSupabaseClient } from '../lib/supabase';
+import { getSupabaseClient } from '../../lib/supabase';
 
 type Membership = {
   organisation_id: string;
