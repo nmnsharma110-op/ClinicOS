@@ -45,10 +45,10 @@ const toPatient = (row: DbPatient): Patient => {
       conditions: splitList(history?.medical_conditions, ['None reported']),
       allergies: splitList(history?.allergies, ['NKDA']),
       medications: splitList(history?.current_medications, ['None']),
-      smokingStatus: history?.medical_alerts || 'Non-smoker',
-      preMedicationRequired: false,
-      physicianName: '',
-      physicianPhone: '',
+      smokingStatus: history?.smoking_status || history?.medical_alerts || 'Non-smoker',
+      preMedicationRequired: Boolean(history?.pre_medication_required),
+      physicianName: history?.physician_name || '',
+      physicianPhone: history?.physician_phone || '',
     },
     dentalHistory: {
       primaryConcern: dental.primaryConcern || '',
@@ -126,12 +126,12 @@ export const createClinicPatient = async (
       medical_conditions: patient.medicalHistory.conditions.join(', '),
       allergies: patient.medicalHistory.allergies.join(', '),
       current_medications: patient.medicalHistory.medications.join(', '),
-      medical_alerts: patient.medicalHistory.smokingStatus,
-      additional_notes: [
-        patient.medicalHistory.preMedicationRequired ? 'Pre-medication required' : '',
-        patient.medicalHistory.physicianName ? `Physician: ${patient.medicalHistory.physicianName}` : '',
-        patient.medicalHistory.physicianPhone ? `Physician phone: ${patient.medicalHistory.physicianPhone}` : '',
-      ].filter(Boolean).join('\n'),
+      medical_alerts: '',
+      smoking_status: patient.medicalHistory.smokingStatus,
+      pre_medication_required: patient.medicalHistory.preMedicationRequired,
+      physician_name: patient.medicalHistory.physicianName,
+      physician_phone: patient.medicalHistory.physicianPhone,
+      additional_notes: '',
     },
   });
   if (error) throw error;
