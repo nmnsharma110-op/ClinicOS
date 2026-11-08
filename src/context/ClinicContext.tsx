@@ -290,8 +290,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [patients, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_appts`, JSON.stringify(appointments));
-  }, [appointments]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_appts`, JSON.stringify(appointments));
+  }, [appointments, organisationId]);
 
   useEffect(() => {
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_teeth`, JSON.stringify(toothRecords));
