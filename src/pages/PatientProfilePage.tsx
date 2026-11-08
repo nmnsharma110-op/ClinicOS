@@ -92,8 +92,9 @@ export const PatientProfilePage: React.FC = () => {
     { id: 'documents', label: 'Documents & Consents', icon: FileText },
   ];
 
-  const handleSaveContact = () => {
-    updatePatient(activePatient.id, {
+  const handleSaveContact = async () => {
+    try {
+      await updatePatient(activePatient.id, {
       phone: editPhone,
       email: editEmail,
       address: {
@@ -102,8 +103,11 @@ export const PatientProfilePage: React.FC = () => {
         city: editCity,
         postalCode: editPostal,
       },
-    });
-    setIsEditingContact(false);
+      });
+      setIsEditingContact(false);
+    } catch (error) {
+      showToast('error', 'Changes could not be saved', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   return (
