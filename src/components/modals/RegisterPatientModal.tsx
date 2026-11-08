@@ -479,10 +479,11 @@ export const RegisterPatientModal: React.FC = () => {
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Register Patient Chart
+              {saving ? "Saving patient…" : "Register Patient Chart"}
             </button>
           </div>
         </form>
