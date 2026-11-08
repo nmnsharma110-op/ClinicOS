@@ -25,6 +25,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [fullName, setFullName] = useState('');
   const [organisationName, setOrganisationName] = useState('');
   const [message, setMessage] = useState('');
+  const [membershipError, setMembershipError] = useState('');
 
   const loadMemberships = useCallback(async (authUser: AuthUser) => {
     if (!supabase) return;
@@ -33,10 +34,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       .select('organisation_id, role, organisations(id, name)')
       .eq('user_id', authUser.id);
     if (error) {
-      setMessage('We could not load your clinic access. Please refresh or contact your clinic administrator.');
-      setMemberships([]);
+      setMembershipError(error.message || 'Unable to load clinic access.');
       return;
     }
+    setMembershipError('');
     const rows = (data || []) as unknown as Membership[];
     setMemberships(rows);
     setActiveOrg(current => rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === current) ? current : '');
@@ -176,6 +177,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <button disabled={busy} className={buttonClass}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in to ClinicOS' : 'Create account'}</button>
           <p className="text-center text-xs leading-5 text-slate-400">Access is limited to authenticated clinic members. Staff accounts must be added to a clinic by an administrator.</p>
         </form>
+      </div>
+    </div>
+  );
+
+  if (membershipError) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-8 shadow-sm">
+        <h1 className="text-xl font-bold text-slate-900">Could not verify clinic access</h1>
+        <p className="mt-2 text-sm leading-6 text-slate-600">{membershipError}</p>
+        <button onClick={() => user && void loadMemberships(user)} className={buttonClass + " mt-5"}>Retry</button>
+        <button onClick={() => void supabase.auth.signOut()} className="mt-3 w-full py-2 text-sm text-slate-500">Sign out</button>
       </div>
     </div>
   );
