@@ -39,9 +39,30 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
     const rows = (data || []) as unknown as Membership[];
     setMemberships(rows);
-    if (rows.length === 1) setActiveOrg(rows[0].organisation_id);
-    else if (rows.length > 1 && !rows.some(row => row.organisation_id === activeOrg)) setActiveOrg('');
-  }, [supabase, activeOrg]);
+    setActiveOrg(current => rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === current) ? current : '');
+  }, [supabase]);
+
+  const acceptPendingInvitation = useCallback(async (authUser: AuthUser) => {
+    if (!supabase || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('invite');
+    if (!token) return;
+    setBusy(true);
+    setMessage('Accepting your clinic invitation…');
+    try {
+      const { error } = await supabase.rpc('accept_organisation_invitation', { p_token: token });
+      if (error) throw error;
+      params.delete('invite');
+      const query = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+      setMessage('Invitation accepted. Your clinic workspace is ready.');
+      await loadMemberships(authUser);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not accept this invitation.');
+    } finally {
+      setBusy(false);
+    }
+  }, [supabase, loadMemberships, acceptPendingInvitation]);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
@@ -50,14 +71,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       if (!mounted) return;
       const current = data.session?.user as AuthUser | undefined;
       setUser(current || null);
-      if (current) await loadMemberships(current);
+      if (current) {
+        await acceptPendingInvitation(current);
+        await loadMemberships(current);
+      }
       if (mounted) setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const current = session?.user as AuthUser | undefined;
       setUser(current || null);
       if (current) {
-        setTimeout(() => { if (mounted) void loadMemberships(current); }, 0);
+        setTimeout(() => { if (mounted) void (async () => { await acceptPendingInvitation(current); await loadMemberships(current); })(); }, 0);
       } else {
         setMemberships([]);
         setActiveOrg('');
@@ -88,7 +112,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               full_name: fullName.trim(),
               email: data.user.email,
             });
-            await loadMemberships(data.user as AuthUser);
+            await acceptPendingInvitation(data.user as AuthUser);
+            await acceptPendingInvitation(data.user as AuthUser);
+        await loadMemberships(data.user as AuthUser);
           }
         }
       } else {
