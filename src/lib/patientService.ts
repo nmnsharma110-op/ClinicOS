@@ -163,3 +163,145 @@ export const updateClinicPatientContact = async (
   if (error) throw error;
   if (!data) throw new Error('Patient was not found in this clinic or you do not have permission to update it.');
 };
+
+
+import type { Appointment, AppointmentStatus, ClinicLocation, StaffMember } from '../types';
+
+type DbAppointment = Record<string, any>;
+
+const fromDbAppointmentStatus = (status: string): AppointmentStatus => ({
+  scheduled: 'Scheduled',
+  confirmed: 'Confirmed',
+  checked_in: 'Checked in',
+  in_progress: 'In progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  no_show: 'No-show',
+}[status] as AppointmentStatus) || 'Scheduled';
+
+const toDbAppointmentStatus = (status: AppointmentStatus): string => ({
+  'Scheduled': 'scheduled',
+  'Confirmed': 'confirmed',
+  'Checked in': 'checked_in',
+  'In progress': 'in_progress',
+  'Completed': 'completed',
+  'Cancelled': 'cancelled',
+  'No-show': 'no_show',
+}[status]);
+
+export const listClinicLocations = async (organisationId: string): Promise<ClinicLocation[]> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('locations')
+    .select('id,name,address,city,province,phone,timezone,is_active')
+    .eq('organisation_id', organisationId).eq('is_active', true).order('name');
+  if (error) throw error;
+  return (data || []).map((row: any) => ({
+    id: row.id, name: row.name, shortName: row.name, city: row.city || '',
+    province: row.province || '', address: row.address || '', phone: row.phone || '',
+    email: '', timezone: row.timezone || 'America/Toronto', operatories: ['Op 1', 'Op 2', 'Op 3'],
+    taxRate: 0, taxName: 'Tax',
+  }));
+};
+
+export const listClinicStaff = async (organisationId: string): Promise<StaffMember[]> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: memberships, error } = await supabase.from('organisation_members')
+    .select('user_id,role').eq('organisation_id', organisationId);
+  if (error) throw error;
+  const ids = (memberships || []).map((m: any) => m.user_id);
+  if (!ids.length) return [];
+  const { data: profiles, error: profileError } = await supabase.from('profiles')
+    .select('id,full_name,email,phone').in('id', ids);
+  if (profileError) throw profileError;
+  const profileById = new Map((profiles || []).map((p: any) => [p.id, p]));
+  return (memberships || []).filter((m: any) => ['owner','admin','dentist','receptionist','staff'].includes(m.role))
+    .map((m: any) => {
+      const p: any = profileById.get(m.user_id) || {};
+      const role = m.role === 'dentist' ? 'Dentist' : m.role === 'receptionist' ? 'Receptionist' : m.role === 'admin' || m.role === 'owner' ? 'Org Administrator' : 'Clinic Manager';
+      return {
+        id: m.user_id, name: p.full_name || p.email || 'Clinic team member', title: role,
+        role, email: p.email || '', phone: p.phone || '', assignedLocationId: 'all',
+        active: true, schedule: { days: [], hours: 'Not configured' },
+        permissions: { canSignClinicalNotes: m.role === 'dentist', canPrescribe: m.role === 'dentist',
+          canModifyBilling: ['owner','admin'].includes(m.role), canManageStaff: ['owner','admin'].includes(m.role),
+          canAccessAIWorkforce: ['owner','admin'].includes(m.role) },
+      } as StaffMember;
+    });
+};
+
+export const listClinicAppointments = async (organisationId: string): Promise<Appointment[]> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('appointments').select('*')
+    .eq('organisation_id', organisationId).order('start_at', { ascending: true });
+  if (error) throw error;
+  const rows = (data || []) as DbAppointment[];
+  if (!rows.length) return [];
+  const patientIds = [...new Set(rows.map(r => r.patient_id))];
+  const practitionerIds = [...new Set(rows.map(r => r.practitioner_id).filter(Boolean))];
+  const [{ data: patients, error: patientError }, { data: profiles, error: profileError }] = await Promise.all([
+    supabase.from('patients').select('id,first_name,last_name,phone').in('id', patientIds),
+    practitionerIds.length ? supabase.from('profiles').select('id,full_name').in('id', practitionerIds) : Promise.resolve({ data: [], error: null } as any),
+  ]);
+  if (patientError) throw patientError;
+  if (profileError) throw profileError;
+  const patientMap = new Map((patients || []).map((p: any) => [p.id, p]));
+  const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+  return rows.map(row => {
+    const patient: any = patientMap.get(row.patient_id) || {};
+    const practitioner: any = profileMap.get(row.practitioner_id) || {};
+    const start = new Date(row.start_at), end = new Date(row.end_at);
+    const date = row.start_at.slice(0, 10);
+    const startTime = row.start_at.slice(11, 16);
+    const endTime = row.end_at.slice(11, 16);
+    return {
+      id: row.id, patientId: row.patient_id,
+      patientName: [patient.first_name, patient.last_name].filter(Boolean).join(' ') || 'Patient',
+      patientPhone: patient.phone || '', practitionerId: row.practitioner_id || '',
+      practitionerName: practitioner.full_name || 'Unassigned', locationId: row.location_id,
+      operatory: row.operatory || 'Unassigned', serviceType: row.service_description || row.appointment_type || 'Appointment',
+      procedureCode: row.procedure_code || '', date: date || start.toISOString().slice(0,10),
+      startTime: startTime || start.toISOString().slice(11,16), endTime: endTime || end.toISOString().slice(11,16),
+      durationMinutes: row.duration_minutes || Math.round((end.getTime()-start.getTime())/60000),
+      status: fromDbAppointmentStatus(row.status), feeCad: Number(row.fee_cad || 0), notes: row.notes || '',
+    };
+  });
+};
+
+export const createClinicAppointment = async (organisationId: string, appointment: Omit<Appointment, 'id'>): Promise<Appointment> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('Please sign in again before booking.');
+  const startAt = new Date(`${appointment.date}T${appointment.startTime}:00`);
+  const endAt = new Date(`${appointment.date}T${appointment.endTime}:00`);
+  if (!Number.isFinite(startAt.getTime()) || !Number.isFinite(endAt.getTime()) || endAt <= startAt) {
+    throw new Error('Please enter a valid appointment date and time range.');
+  }
+  const payload = {
+    organisation_id: organisationId, location_id: appointment.locationId,
+    patient_id: appointment.patientId, practitioner_id: appointment.practitionerId || null,
+    appointment_type: 'general', start_at: startAt.toISOString(), end_at: endAt.toISOString(),
+    status: toDbAppointmentStatus(appointment.status), created_by: userData.user.id,
+    operatory: appointment.operatory || 'Unassigned', service_description: appointment.serviceType,
+    procedure_code: appointment.procedureCode || null, fee_cad: appointment.feeCad || 0,
+    duration_minutes: appointment.durationMinutes, notes: appointment.notes || null,
+  };
+  const { data, error } = await supabase.from('appointments').insert(payload).select('id').single();
+  if (error) {
+    if (error.code === '23P01') throw new Error('This practitioner or operatory already has an overlapping appointment.');
+    throw error;
+  }
+  return { ...appointment, id: data.id };
+};
+
+export const updateClinicAppointmentStatus = async (organisationId: string, appointmentId: string, status: AppointmentStatus): Promise<void> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('appointments').update({ status: toDbAppointmentStatus(status) })
+    .eq('organisation_id', organisationId).eq('id', appointmentId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Appointment not found in this clinic or permission denied.');
+};
