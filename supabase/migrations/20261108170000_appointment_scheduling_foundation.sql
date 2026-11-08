@@ -3,6 +3,11 @@
 create extension if not exists btree_gist;
 
 alter table public.appointments
+  drop constraint if exists appointments_status_check,
+  add constraint appointments_status_check
+    check (status = any (array['scheduled','confirmed','checked_in','in_progress','completed','cancelled','no_show']));
+
+alter table public.appointments
   add column if not exists operatory text not null default 'Unassigned',
   add column if not exists service_description text,
   add column if not exists procedure_code text,
