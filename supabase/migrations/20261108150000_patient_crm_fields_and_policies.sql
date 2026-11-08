@@ -1,4 +1,10 @@
 -- ClinicOS patient CRM integration: persist fields already collected by the registration UI.
+alter table public.patient_medical_history
+  add column if not exists smoking_status text,
+  add column if not exists pre_medication_required boolean,
+  add column if not exists physician_name text,
+  add column if not exists physician_phone text;
+
 alter table public.patients
   add column if not exists chart_number text,
   add column if not exists gender text,
@@ -119,7 +125,8 @@ begin
 
   insert into public.patient_medical_history (
     patient_id, organisation_id, medical_conditions, allergies,
-    current_medications, medical_alerts, additional_notes, recorded_by
+    current_medications, medical_alerts, additional_notes, recorded_by,
+    smoking_status, pre_medication_required, physician_name, physician_phone
   ) values (
     v_patient.id, v_org,
     p_medical_history ->> 'medical_conditions',
@@ -127,7 +134,11 @@ begin
     p_medical_history ->> 'current_medications',
     p_medical_history ->> 'medical_alerts',
     p_medical_history ->> 'additional_notes',
-    auth.uid()
+    auth.uid(),
+    p_medical_history ->> 'smoking_status',
+    nullif(p_medical_history ->> 'pre_medication_required', '')::boolean,
+    p_medical_history ->> 'physician_name',
+    p_medical_history ->> 'physician_phone'
   );
 
   return to_jsonb(v_patient);
