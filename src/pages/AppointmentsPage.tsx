@@ -34,6 +34,7 @@ export const AppointmentsPage: React.FC = () => {
     setSelectedPatientId,
     setPatientProfileTab,
     setActivePage,
+    showToast,
   } = useClinic();
 
   const [calendarView, setCalendarView] = useState<'day' | 'week' | 'month'>('day');
@@ -52,6 +53,11 @@ export const AppointmentsPage: React.FC = () => {
   const operatories = activeLocObj
     ? activeLocObj.operatories
     : ['Op 1 - Restorative', 'Op 2 - Hygiene Suite', 'Op 3 - Surgical', 'Op 4 - Consultation'];
+
+  const handleStatusChange = async (appointmentId: string, status: AppointmentStatus) => {
+    try { await updateAppointmentStatus(appointmentId, status); }
+    catch (error) { showToast('error', 'Status could not be updated', error instanceof Error ? error.message : 'Please try again.'); }
+  };
 
   const handlePatientClick = (patientId: string) => {
     setSelectedPatientId(patientId);
@@ -231,7 +237,7 @@ export const AppointmentsPage: React.FC = () => {
                             <select
                               value={appt.status}
                               onChange={(e) =>
-                                updateAppointmentStatus(appt.id, e.target.value as AppointmentStatus)
+                                void handleStatusChange(appt.id, e.target.value as AppointmentStatus)
                               }
                               className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[11px] text-slate-700 font-medium"
                             >
