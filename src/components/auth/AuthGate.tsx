@@ -1,5 +1,5 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
-import { getSupabaseClient } from '../../lib/supabase';
+import { getSupabaseClient, resetSupabaseClient } from '../../lib/supabase';
 
 type Membership = {
   organisation_id: string;
@@ -13,7 +13,7 @@ const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3
 const buttonClass = "w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const supabase = getSupabaseClient();
+  const [configVersion, setConfigVersion] = useState(0);\n  const [publishableKey, setPublishableKey] = useState('');\n  const supabase = getSupabaseClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [activeOrg, setActiveOrg] = useState<string>('');
@@ -159,10 +159,34 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   if (!supabase) return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-      <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const key = publishableKey.trim();
+          if (!key) return;
+          localStorage.setItem('clinicos_supabase_anon_key', key);
+          resetSupabaseClient();
+          setConfigVersion((version) => version + 1);
+        }}
+        className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"
+      >
         <h1 className="text-xl font-bold text-slate-900">Connect ClinicOS to Supabase</h1>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Add your Supabase project URL and public publishable key to the app environment. Do not use a service-role or secret key in the browser.</p>
-      </div>
+        <p className="text-sm leading-6 text-slate-600">Enter your project's public publishable key. It will be saved only in this browser's local storage, not in GitHub or the source code.</p>
+        <label className="block text-sm font-medium text-slate-700">
+          Supabase publishable key
+          <input
+            type="password"
+            autoComplete="off"
+            value={publishableKey}
+            onChange={(event) => setPublishableKey(event.target.value)}
+            placeholder="sb_publishable_..."
+            className={inputClass + " mt-1"}
+            required
+          />
+        </label>
+        <button type="submit" className={buttonClass}>Connect Supabase</button>
+        <p className="text-xs leading-5 text-slate-400">Use the public publishable key (or legacy anon key) only. Never use a service-role or secret key.</p>
+      </form>
     </div>
   );
 
