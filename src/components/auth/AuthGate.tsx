@@ -1,0 +1,169 @@
+import React, { FormEvent, useCallback, useEffect, useState } from 'react';
+import { getSupabaseClient } from '../lib/supabase';
+
+type Membership = {
+  organisation_id: string;
+  role: string;
+  organisations: { id: string; name: string } | null;
+};
+
+type AuthUser = { id: string; email?: string };
+
+const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
+const buttonClass = "w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50";
+
+export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const supabase = getSupabaseClient();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [activeOrg, setActiveOrg] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [organisationName, setOrganisationName] = useState('');
+  const [message, setMessage] = useState('');
+
+  const loadMemberships = useCallback(async (authUser: AuthUser) => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from('organisation_members')
+      .select('organisation_id, role, organisations(id, name)')
+      .eq('user_id', authUser.id);
+    if (error) {
+      setMessage('We could not load your clinic access. Please refresh or contact your clinic administrator.');
+      setMemberships([]);
+      return;
+    }
+    const rows = (data || []) as unknown as Membership[];
+    setMemberships(rows);
+    if (rows.length === 1) setActiveOrg(rows[0].organisation_id);
+    else if (rows.length > 1 && !rows.some(row => row.organisation_id === activeOrg)) setActiveOrg('');
+  }, [supabase, activeOrg]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    let mounted = true;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      const current = data.session?.user as AuthUser | undefined;
+      setUser(current || null);
+      if (current) await loadMemberships(current);
+      if (mounted) setLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const current = session?.user as AuthUser | undefined;
+      setUser(current || null);
+      if (current) {
+        setTimeout(() => { if (mounted) void loadMemberships(current); }, 0);
+      } else {
+        setMemberships([]);
+        setActiveOrg('');
+      }
+    });
+    return () => { mounted = false; listener.subscription.unsubscribe(); };
+  }, [supabase, loadMemberships]);
+
+  const handleAuth = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true); setMessage('');
+    try {
+      if (mode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { full_name: fullName.trim() } },
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setMessage('Check your email to confirm your account. Then return here and sign in.');
+        } else {
+          setUser(data.user as AuthUser);
+          if (data.user) {
+            await supabase.from('profiles').upsert({
+              id: data.user.id,
+              full_name: fullName.trim(),
+              email: data.user.email,
+            });
+            await loadMemberships(data.user as AuthUser);
+          }
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
+        setUser(data.user as AuthUser);
+        await loadMemberships(data.user as AuthUser);
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to authenticate. Please try again.');
+    } finally { setBusy(false); }
+  };
+
+  const createClinic = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabase || !organisationName.trim()) return;
+    setBusy(true); setMessage('');
+    try {
+      const { error } = await supabase.from('profiles').upsert({
+        id: user!.id,
+        full_name: fullName.trim() || undefined,
+        email: user!.email,
+      });
+      if (error) throw error;
+      const { error: createError } = await supabase.rpc('create_organisation', { p_name: organisationName.trim() });
+      if (createError) throw createError;
+      await loadMemberships(user!);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not create your clinic.');
+    } finally { setBusy(false); }
+  };
+
+  if (!supabase) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <h1 className="text-xl font-bold text-slate-900">Connect ClinicOS to Supabase</h1>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Add your Supabase project URL and public publishable key to the app environment. Do not use a service-role or secret key in the browser.</p>
+      </div>
+    </div>
+  );
+
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">Loading your secure workspace…</div>;
+
+  if (!user) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+      <div className="w-full max-w-md">
+        <div className="mb-8 text-center"><div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-xl font-black text-white">C</div><h1 className="text-2xl font-bold tracking-tight text-slate-900">Welcome to ClinicOS</h1><p className="mt-2 text-sm text-slate-500">Your clinic, connected.</p></div>
+        <form onSubmit={handleAuth} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+          <div className="flex rounded-xl bg-slate-100 p-1"><button type="button" onClick={() => { setMode('signin'); setMessage(''); }} className={`flex-1 rounded-lg py-2 text-sm font-semibold ${mode === 'signin' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>Sign in</button><button type="button" onClick={() => { setMode('signup'); setMessage(''); }} className={`flex-1 rounded-lg py-2 text-sm font-semibold ${mode === 'signup' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>Create account</button></div>
+          {mode === 'signup' && <label className="block text-sm font-medium text-slate-700">Full name<input required className={inputClass + " mt-1"} value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Your name" /></label>}
+          <label className="block text-sm font-medium text-slate-700">Work email<input required type="email" className={inputClass + " mt-1"} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@clinic.com" /></label>
+          <label className="block text-sm font-medium text-slate-700">Password<input required type="password" minLength={8} className={inputClass + " mt-1"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
+          {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{message}</p>}
+          <button disabled={busy} className={buttonClass}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in to ClinicOS' : 'Create account'}</button>
+          <p className="text-center text-xs leading-5 text-slate-400">Access is limited to authenticated clinic members. Staff accounts must be added to a clinic by an administrator.</p>
+        </form>
+      </div>
+    </div>
+  );
+
+  if (memberships.length === 0) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+      <form onSubmit={createClinic} className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <div className="text-xs font-bold uppercase tracking-widest text-indigo-600">Workspace setup</div><h1 className="text-2xl font-bold text-slate-900">Create your clinic</h1><p className="text-sm leading-6 text-slate-500">Your account is ready. Give your organisation a name to set up its private workspace.</p>
+        <label className="block text-sm font-medium text-slate-700">Clinic or organisation name<input required className={inputClass + " mt-1"} value={organisationName} onChange={e => setOrganisationName(e.target.value)} placeholder="e.g. Northstar Dental Group" /></label>
+        {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{message}</p>}
+        <button disabled={busy} className={buttonClass}>{busy ? 'Creating workspace…' : 'Create clinic workspace'}</button>
+        <button type="button" onClick={() => void supabase.auth.signOut()} className="w-full py-2 text-sm text-slate-500 hover:text-slate-900">Sign out</button>
+      </form>
+    </div>
+  );
+
+  if (!activeOrg || memberships.length > 1) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6"><div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><h1 className="text-xl font-bold text-slate-900">Choose your clinic</h1><p className="mt-2 text-sm text-slate-500">Your account has access to more than one workspace.</p><div className="mt-5 space-y-2">{memberships.map(m => <button key={m.organisation_id} onClick={() => setActiveOrg(m.organisation_id)} className="w-full rounded-xl border border-slate-200 p-4 text-left hover:border-indigo-400"><span className="block font-semibold text-slate-900">{m.organisations?.name || 'Clinic workspace'}</span><span className="mt-1 block text-xs capitalize text-slate-500">{m.role}</span></button>)}</div><button onClick={() => void supabase.auth.signOut()} className="mt-5 text-sm text-slate-500">Sign out</button></div></div>
+  );
+
+  return <>{children}</>;
+};
