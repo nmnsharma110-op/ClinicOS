@@ -25,27 +25,27 @@ export const RegisterPatientModal: React.FC = () => {
   // Personal Information
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('1990-01-01');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<'Female' | 'Male' | 'Other' | 'Prefer not to say'>('Female');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [street, setStreet] = useState('');
-  const [city, setCity] = useState('Toronto');
-  const [province, setProvince] = useState('ON');
+  const [city, setCity] = useState('');
+  const [province, setProvince] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [assignedLocationId, setAssignedLocationId] = useState(defaultLoc);
   const [preferredChannel, setPreferredChannel] = useState<CommunicationChannel>('sms');
 
   // Emergency Contact
   const [emergencyName, setEmergencyName] = useState('');
-  const [emergencyRelation, setEmergencyRelation] = useState('Spouse');
+  const [emergencyRelation, setEmergencyRelation] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
 
   // Medical History
   const [medicalConditions, setMedicalConditions] = useState('');
   const [allergies, setAllergies] = useState('');
   const [medications, setMedications] = useState('');
-  const [smokingStatus, setSmokingStatus] = useState<'Non-smoker' | 'Former smoker' | 'Smoker'>('Non-smoker');
+  const [smokingStatus, setSmokingStatus] = useState<'Not provided' | 'Non-smoker' | 'Former smoker' | 'Smoker'>('Not provided');
   const [preMedication, setPreMedication] = useState(false);
   const [physicianName, setPhysicianName] = useState('');
   const [physicianPhone, setPhysicianPhone] = useState('');
@@ -56,7 +56,7 @@ export const RegisterPatientModal: React.FC = () => {
   const [anxietyLevel, setAnxietyLevel] = useState<'None' | 'Mild' | 'Moderate' | 'Severe'>('None');
 
   // Canadian Insurance
-  const [insuranceProvider, setInsuranceProvider] = useState('Sun Life Financial Canada');
+  const [insuranceProvider, setInsuranceProvider] = useState('');
   const [policyNumber, setPolicyNumber] = useState('');
   const [certificateNumber, setCertificateNumber] = useState('');
   const [coveragePercentage, setCoveragePercentage] = useState(80);
@@ -112,8 +112,8 @@ export const RegisterPatientModal: React.FC = () => {
       dentalHistory: {
         primaryConcern,
         previousDentist,
-        flossingFrequency: '3-4 times per week',
-        brushingFrequency: 'Twice daily',
+        flossingFrequency: '',
+        brushingFrequency: '',
         anxietyLevel,
       },
       insurance: {
@@ -343,6 +343,7 @@ export const RegisterPatientModal: React.FC = () => {
                   onChange={(e) => setSmokingStatus(e.target.value as any)}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800"
                 >
+                  <option value="Not provided">Not provided</option>
                   <option value="Non-smoker">Non-smoker</option>
                   <option value="Former smoker">Former smoker</option>
                   <option value="Smoker">Active Smoker</option>
