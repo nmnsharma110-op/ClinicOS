@@ -1,7 +1,7 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * ClinicOS Register Patient Modal
+ * ClinicOS {saving ? 'Saving…' : 'Register Patient'} Modal
  */
 
 import React, { useState } from 'react';
@@ -69,11 +69,17 @@ export const RegisterPatientModal: React.FC = () => {
 
   if (!isNewPatientOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName || !lastName || !phone) return;
 
-    const newPat = registerPatient({
+    setSaving(true);
+    setSaveError('');
+    try {
+    const newPat = await registerPatient({
       firstName,
       lastName,
       dateOfBirth,
@@ -130,6 +136,11 @@ export const RegisterPatientModal: React.FC = () => {
     setIsNewPatientOpen(false);
     setSelectedPatientId(newPat.id);
     setActivePage('patients');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Patient could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -153,6 +164,7 @@ export const RegisterPatientModal: React.FC = () => {
 
         {/* Modal Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto text-xs">
+          {saveError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{saveError}</div>}
           {/* Section 1: Demographics */}
           <div>
             <h4 className="font-bold text-slate-900 mb-3 flex items-center gap-1.5 text-xs pb-1 border-b border-slate-100">
