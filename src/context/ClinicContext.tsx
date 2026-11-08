@@ -1,0 +1,856 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ * ClinicOS Core Reactive Store & Context Provider
+ */
+
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import {
+  ClinicLocation,
+  StaffMember,
+  Patient,
+  Appointment,
+  AppointmentStatus,
+  ToothRecord,
+  ToothConditionType,
+  ToothSurface,
+  ClinicalRecord,
+  TreatmentPlan,
+  TreatmentStatus,
+  TreatmentProcedureItem,
+  Invoice,
+  PaymentTransaction,
+  Conversation,
+  MessageItem,
+  AIAgent,
+  WorkflowAutomation,
+  AuditLogItem,
+} from '../types';
+import {
+  SEED_LOCATIONS,
+  SEED_STAFF,
+  SEED_PATIENTS,
+  SEED_APPOINTMENTS,
+  INITIAL_TOOTH_RECORDS,
+  SEED_CLINICAL_RECORDS,
+  SEED_TREATMENT_PLANS,
+  SEED_INVOICES,
+  SEED_CONVERSATIONS,
+  SEED_AGENTS,
+  SEED_WORKFLOWS,
+  SEED_AUDIT_LOGS,
+} from '../data/seedData';
+
+export type NavigationPage =
+  | 'dashboard'
+  | 'patients'
+  | 'appointments'
+  | 'clinical-records'
+  | 'treatment-plans'
+  | 'communications'
+  | 'billing'
+  | 'staff'
+  | 'ai-workforce'
+  | 'automation'
+  | 'analytics'
+  | 'settings';
+
+interface ToastMessage {
+  id: string;
+  type: 'success' | 'info' | 'warning' | 'error';
+  title: string;
+  description?: string;
+}
+
+interface ClinicContextType {
+  // Navigation & Location
+  activePage: NavigationPage;
+  setActivePage: (page: NavigationPage) => void;
+  selectedLocationId: string;
+  setSelectedLocationId: (id: string) => void;
+  locations: ClinicLocation[];
+  currentLocation: ClinicLocation | null;
+
+  // Active User Profile
+  currentStaff: StaffMember;
+  setCurrentStaffId: (id: string) => void;
+  staffList: StaffMember[];
+
+  // Patient Subsystem
+  patients: Patient[];
+  filteredPatients: Patient[];
+  selectedPatientId: string | null;
+  setSelectedPatientId: (id: string | null) => void;
+  activePatient: Patient | null;
+  patientSearchQuery: string;
+  setPatientSearchQuery: (query: string) => void;
+  registerPatient: (patient: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>) => Patient;
+  updatePatient: (patientId: string, updates: Partial<Patient>) => void;
+  patientProfileTab: string;
+  setPatientProfileTab: (tab: string) => void;
+
+  // Appointments Subsystem
+  appointments: Appointment[];
+  filteredAppointments: Appointment[];
+  createAppointment: (appt: Omit<Appointment, 'id'>) => Appointment;
+  updateAppointmentStatus: (id: string, status: AppointmentStatus) => void;
+  updateAppointment: (id: string, updates: Partial<Appointment>) => void;
+  cancelAppointment: (id: string, reason?: string) => void;
+
+  // Odontogram & Clinical Records
+  toothRecords: Record<string, ToothRecord[]>;
+  toothSystem: 'fdi' | 'universal';
+  setToothSystem: (system: 'fdi' | 'universal') => void;
+  updateToothCondition: (
+    patientId: string,
+    toothFdi: number,
+    condition: ToothConditionType,
+    surfaces: ToothSurface[],
+    material?: string,
+    notes?: string
+  ) => void;
+  clinicalRecords: ClinicalRecord[];
+  addClinicalRecord: (record: Omit<ClinicalRecord, 'id' | 'isSigned'>) => ClinicalRecord;
+  signClinicalRecord: (recordId: string, doctorName: string) => void;
+
+  // Treatment Plans
+  treatmentPlans: TreatmentPlan[];
+  createTreatmentPlan: (plan: Omit<TreatmentPlan, 'id' | 'createdAt'>) => TreatmentPlan;
+  updateTreatmentStatus: (id: string, status: TreatmentStatus, patientApproved?: boolean) => void;
+  addProcedureToPlan: (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>) => void;
+
+  // Invoices & Billing
+  invoices: Invoice[];
+  createInvoice: (invoice: Omit<Invoice, 'id' | 'invoiceNumber'>) => Invoice;
+  recordPayment: (invoiceId: string, payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => void;
+
+  // Communications
+  conversations: Conversation[];
+  sendMessage: (conversationId: string, content: string, channel: string) => void;
+  toggleHumanTakeover: (conversationId: string) => void;
+
+  // AI Workforce Agents
+  agents: AIAgent[];
+  approveAgentAction: (agentId: string, approvalId: string) => void;
+  rejectAgentAction: (agentId: string, approvalId: string) => void;
+  toggleAgentStatus: (agentId: string) => void;
+  simulateAgentExecution: (agentId: string, promptAction?: string) => void;
+
+  // Automations
+  workflows: WorkflowAutomation[];
+  toggleWorkflowStatus: (id: string) => void;
+  simulateWorkflowRun: (id: string) => void;
+
+  // Audit Logs
+  auditLogs: AuditLogItem[];
+  addAuditLog: (action: string, category: AuditLogItem['category'], details: string) => void;
+
+  // UI Modals & Notifications
+  isHelpOpen: boolean;
+  setIsHelpOpen: (open: boolean) => void;
+  isNotificationsOpen: boolean;
+  setIsNotificationsOpen: (open: boolean) => void;
+  toasts: ToastMessage[];
+  showToast: (type: ToastMessage['type'], title: string, description?: string) => void;
+  dismissToast: (id: string) => void;
+
+  // Quick Action Modals
+  isBookApptOpen: boolean;
+  setIsBookApptOpen: (open: boolean) => void;
+  isNewPatientOpen: boolean;
+  setIsNewPatientOpen: (open: boolean) => void;
+}
+
+const ClinicContext = createContext<ClinicContextType | undefined>(undefined);
+
+const LOCAL_STORAGE_KEY = 'clinicos_storage_v1';
+
+export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Navigation & Location
+  const [activePage, setActivePage] = useState<NavigationPage>('dashboard');
+  const [selectedLocationId, setSelectedLocationId] = useState<string>('all');
+  const [locations] = useState<ClinicLocation[]>(SEED_LOCATIONS);
+
+  // Staff
+  const [staffList] = useState<StaffMember[]>(SEED_STAFF);
+  const [currentStaffId, setCurrentStaffId] = useState<string>('staff-1');
+
+  // Patients
+  const [patients, setPatients] = useState<Patient[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_patients`);
+    return saved ? JSON.parse(saved) : SEED_PATIENTS;
+  });
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
+  const [patientSearchQuery, setPatientSearchQuery] = useState<string>('');
+  const [patientProfileTab, setPatientProfileTab] = useState<string>('overview');
+
+  // Appointments
+  const [appointments, setAppointments] = useState<Appointment[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_appts`);
+    return saved ? JSON.parse(saved) : SEED_APPOINTMENTS;
+  });
+
+  // Odontogram & Clinical Records
+  const [toothRecords, setToothRecords] = useState<Record<string, ToothRecord[]>>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_teeth`);
+    return saved ? JSON.parse(saved) : INITIAL_TOOTH_RECORDS;
+  });
+  const [toothSystem, setToothSystem] = useState<'fdi' | 'universal'>('fdi');
+
+  const [clinicalRecords, setClinicalRecords] = useState<ClinicalRecord[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_clinical`);
+    return saved ? JSON.parse(saved) : SEED_CLINICAL_RECORDS;
+  });
+
+  // Treatment Plans
+  const [treatmentPlans, setTreatmentPlans] = useState<TreatmentPlan[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_treatment`);
+    return saved ? JSON.parse(saved) : SEED_TREATMENT_PLANS;
+  });
+
+  // Invoices
+  const [invoices, setInvoices] = useState<Invoice[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_invoices`);
+    return saved ? JSON.parse(saved) : SEED_INVOICES;
+  });
+
+  // Communications
+  const [conversations, setConversations] = useState<Conversation[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_convs`);
+    return saved ? JSON.parse(saved) : SEED_CONVERSATIONS;
+  });
+
+  // AI Workforce
+  const [agents, setAgents] = useState<AIAgent[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_agents`);
+    return saved ? JSON.parse(saved) : SEED_AGENTS;
+  });
+
+  // Automations
+  const [workflows, setWorkflows] = useState<WorkflowAutomation[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_workflows`);
+    return saved ? JSON.parse(saved) : SEED_WORKFLOWS;
+  });
+
+  // Audit Logs
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(() => {
+    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_logs`);
+    return saved ? JSON.parse(saved) : SEED_AUDIT_LOGS;
+  });
+
+  // Modals & Popovers
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isBookApptOpen, setIsBookApptOpen] = useState(false);
+  const [isNewPatientOpen, setIsNewPatientOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Sync state to LocalStorage
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_patients`, JSON.stringify(patients));
+  }, [patients]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_appts`, JSON.stringify(appointments));
+  }, [appointments]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_teeth`, JSON.stringify(toothRecords));
+  }, [toothRecords]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_clinical`, JSON.stringify(clinicalRecords));
+  }, [clinicalRecords]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_treatment`, JSON.stringify(treatmentPlans));
+  }, [treatmentPlans]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_invoices`, JSON.stringify(invoices));
+  }, [invoices]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_convs`, JSON.stringify(conversations));
+  }, [conversations]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_agents`, JSON.stringify(agents));
+  }, [agents]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_workflows`, JSON.stringify(workflows));
+  }, [workflows]);
+
+  useEffect(() => {
+    localStorage.setItem(`${LOCAL_STORAGE_KEY}_logs`, JSON.stringify(auditLogs));
+  }, [auditLogs]);
+
+  // Toast Helpers
+  const showToast = (type: ToastMessage['type'], title: string, description?: string) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    setToasts((prev) => [...prev, { id, type, title, description }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  };
+
+  const dismissToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const addAuditLog = (action: string, category: AuditLogItem['category'], details: string) => {
+    const currentLoc = selectedLocationId === 'all' ? 'loc-toronto' : selectedLocationId;
+    const newLog: AuditLogItem = {
+      id: `log-${Date.now()}`,
+      timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19) + ' EST',
+      user: currentStaff?.name || 'Dr. Julian Tremblay, DDS',
+      role: currentStaff?.role || 'Dentist',
+      action,
+      category,
+      details,
+      locationId: currentLoc,
+    };
+    setAuditLogs((prev) => [newLog, ...prev]);
+  };
+
+  // Current Staff & Location
+  const currentStaff = useMemo(
+    () => staffList.find((s) => s.id === currentStaffId) || staffList[0],
+    [staffList, currentStaffId]
+  );
+
+  const currentLocation = useMemo(
+    () => locations.find((l) => l.id === selectedLocationId) || null,
+    [locations, selectedLocationId]
+  );
+
+  // Active Patient
+  const activePatient = useMemo(
+    () => patients.find((p) => p.id === selectedPatientId) || null,
+    [patients, selectedPatientId]
+  );
+
+  // Filtered Patients by Location and Search Query
+  const filteredPatients = useMemo(() => {
+    return patients.filter((patient) => {
+      const matchesLocation =
+        selectedLocationId === 'all' || patient.assignedLocationId === selectedLocationId;
+      const query = patientSearchQuery.trim().toLowerCase();
+      const matchesQuery =
+        !query ||
+        patient.firstName.toLowerCase().includes(query) ||
+        patient.lastName.toLowerCase().includes(query) ||
+        patient.chartNumber.toLowerCase().includes(query) ||
+        patient.phone.includes(query) ||
+        patient.email.toLowerCase().includes(query);
+      return matchesLocation && matchesQuery;
+    });
+  }, [patients, selectedLocationId, patientSearchQuery]);
+
+  // Filtered Appointments
+  const filteredAppointments = useMemo(() => {
+    return appointments.filter((appt) => {
+      return selectedLocationId === 'all' || appt.locationId === selectedLocationId;
+    });
+  }, [appointments, selectedLocationId]);
+
+  // Actions
+  const registerPatient = (
+    patientData: Omit<Patient, 'id' | 'chartNumber' | 'registeredDate' | 'outstandingBalanceCad'>
+  ): Patient => {
+    const prefix = patientData.assignedLocationId === 'loc-vancouver' ? 'BC' : 'ON';
+    const randNum = Math.floor(10000 + Math.random() * 90000);
+    const newPatient: Patient = {
+      ...patientData,
+      id: `pat-${Date.now()}`,
+      chartNumber: `${prefix}-${randNum}`,
+      registeredDate: new Date().toISOString().split('T')[0],
+      outstandingBalanceCad: 0,
+    };
+    setPatients((prev) => [newPatient, ...prev]);
+    addAuditLog('New Patient Registered', 'Patient CRM', `Registered ${newPatient.firstName} ${newPatient.lastName} (${newPatient.chartNumber})`);
+    showToast('success', 'Patient Registered', `${newPatient.firstName} ${newPatient.lastName} added to clinic database.`);
+    return newPatient;
+  };
+
+  const updatePatient = (patientId: string, updates: Partial<Patient>) => {
+    setPatients((prev) =>
+      prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p))
+    );
+    addAuditLog('Patient Record Updated', 'Patient CRM', `Modified record for patient ID ${patientId}`);
+    showToast('success', 'Patient Updated', 'Patient information successfully updated.');
+  };
+
+  const createAppointment = (apptData: Omit<Appointment, 'id'>): Appointment => {
+    const newAppt: Appointment = {
+      ...apptData,
+      id: `apt-${Date.now()}`,
+    };
+    setAppointments((prev) => [newAppt, ...prev]);
+    // Also update patient's next visit if it's the closest future
+    if (apptData.patientId) {
+      updatePatient(apptData.patientId, { nextVisit: apptData.date });
+    }
+    addAuditLog('Appointment Scheduled', 'Patient CRM', `Booked ${newAppt.serviceType} for ${newAppt.patientName} on ${newAppt.date} at ${newAppt.startTime}`);
+    showToast('success', 'Appointment Scheduled', `${newAppt.patientName} booked for ${newAppt.date} at ${newAppt.startTime}`);
+    return newAppt;
+  };
+
+  const updateAppointmentStatus = (id: string, status: AppointmentStatus) => {
+    setAppointments((prev) =>
+      prev.map((a) => {
+        if (a.id === id) {
+          const updates: Partial<Appointment> = { status };
+          if (status === 'Checked in' && !a.checkedInTime) {
+            updates.checkedInTime = new Date().toTimeString().substring(0, 5);
+          }
+          return { ...a, ...updates };
+        }
+        return a;
+      })
+    );
+    addAuditLog('Appointment Status Changed', 'Patient CRM', `Updated appointment ${id} to ${status}`);
+    showToast('info', 'Status Updated', `Appointment marked as ${status}`);
+  };
+
+  const updateAppointment = (id: string, updates: Partial<Appointment>) => {
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, ...updates } : a))
+    );
+    addAuditLog('Appointment Rescheduled/Modified', 'Patient CRM', `Updated appointment ${id}`);
+    showToast('success', 'Appointment Updated', 'Changes saved successfully.');
+  };
+
+  const cancelAppointment = (id: string, reason?: string) => {
+    updateAppointmentStatus(id, 'Cancelled');
+    addAuditLog('Appointment Cancelled', 'Patient CRM', `Cancelled appointment ${id}. Reason: ${reason || 'Patient request'}`);
+    showToast('warning', 'Appointment Cancelled', 'Slot freed in calendar.');
+  };
+
+  const updateToothCondition = (
+    patientId: string,
+    toothFdi: number,
+    condition: ToothConditionType,
+    surfaces: ToothSurface[],
+    material?: string,
+    notes?: string
+  ) => {
+    setToothRecords((prev) => {
+      const patientTeeth = prev[patientId] ? [...prev[patientId]] : [];
+      const index = patientTeeth.findIndex((t) => t.toothNumberFdi === toothFdi);
+      const isPrimary = toothFdi >= 51 && toothFdi <= 85;
+
+      const updatedRecord: ToothRecord = {
+        toothNumberFdi: toothFdi,
+        toothNumberUniversal: toothFdi.toString(), // or mapped universal
+        isPrimary,
+        quadrant: Math.floor(toothFdi / 10) as any,
+        condition,
+        surfaces,
+        material,
+        notes,
+        lastUpdated: new Date().toISOString(),
+      };
+
+      if (index >= 0) {
+        patientTeeth[index] = { ...patientTeeth[index], ...updatedRecord };
+      } else {
+        patientTeeth.push(updatedRecord);
+      }
+
+      return { ...prev, [patientId]: patientTeeth };
+    });
+
+    addAuditLog('Odontogram Chart Updated', 'Clinical', `Updated tooth #${toothFdi} to ${condition} (${surfaces.join(', ') || 'whole tooth'})`);
+    showToast('success', 'Dental Chart Updated', `Tooth #${toothFdi} marked as ${condition}`);
+  };
+
+  const addClinicalRecord = (recordData: Omit<ClinicalRecord, 'id' | 'isSigned'>): ClinicalRecord => {
+    const newRecord: ClinicalRecord = {
+      ...recordData,
+      id: `cr-${Date.now()}`,
+      isSigned: false,
+    };
+    setClinicalRecords((prev) => [newRecord, ...prev]);
+    addAuditLog('Clinical Draft Created', 'Clinical', `Draft note added for patient ${newRecord.patientId}`);
+    showToast('info', 'Clinical Note Drafted', 'Saved as draft. Requires licensed dentist digital sign-off.');
+    return newRecord;
+  };
+
+  const signClinicalRecord = (recordId: string, doctorName: string) => {
+    const timestamp = new Date().toISOString();
+    const hash = `SHA256:${Math.random().toString(36).substring(2, 15)}${Math.random().toString(36).substring(2, 15)}`;
+
+    setClinicalRecords((prev) =>
+      prev.map((cr) =>
+        cr.id === recordId
+          ? {
+              ...cr,
+              isSigned: true,
+              signedBy: doctorName,
+              signedAt: timestamp,
+              digitalSignatureHash: hash,
+            }
+          : cr
+      )
+    );
+
+    addAuditLog('Clinical Record Signed', 'Clinical', `Record ${recordId} locked and signed by ${doctorName}`);
+    showToast('success', 'Record Digitally Signed', `Signed with immutable hash ${hash.substring(0, 16)}...`);
+  };
+
+  const createTreatmentPlan = (planData: Omit<TreatmentPlan, 'id' | 'createdAt'>): TreatmentPlan => {
+    const newPlan: TreatmentPlan = {
+      ...planData,
+      id: `tp-${Date.now()}`,
+      createdAt: new Date().toISOString().split('T')[0],
+    };
+    setTreatmentPlans((prev) => [newPlan, ...prev]);
+    addAuditLog('Treatment Plan Created', 'Clinical', `Created "${newPlan.title}" for patient ${newPlan.patientId}`);
+    showToast('success', 'Treatment Plan Created', `${newPlan.title} is now in ${newPlan.status} status.`);
+    return newPlan;
+  };
+
+  const updateTreatmentStatus = (id: string, status: TreatmentStatus, patientApproved?: boolean) => {
+    setTreatmentPlans((prev) =>
+      prev.map((tp) =>
+        tp.id === id
+          ? {
+              ...tp,
+              status,
+              ...(patientApproved !== undefined ? { patientApproved, approvedDate: new Date().toISOString().split('T')[0] } : {}),
+            }
+          : tp
+      )
+    );
+    addAuditLog('Treatment Plan Status Changed', 'Clinical', `Plan ${id} updated to ${status}`);
+    showToast('info', 'Plan Status Updated', `Treatment plan is now marked as ${status}`);
+  };
+
+  const addProcedureToPlan = (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>) => {
+    const newProc: TreatmentProcedureItem = {
+      ...proc,
+      id: `proc-${Date.now()}`,
+    };
+    setTreatmentPlans((prev) =>
+      prev.map((tp) => {
+        if (tp.id === planId) {
+          const updatedProcs = [...tp.procedures, newProc];
+          const totalFee = updatedProcs.reduce((acc, p) => acc + p.feeCad, 0);
+          const insEst = updatedProcs.reduce((acc, p) => acc + p.estimatedInsuranceCad, 0);
+          return {
+            ...tp,
+            procedures: updatedProcs,
+            totalFeeCad: totalFee,
+            insuranceEstimatedCad: insEst,
+            patientEstimatedCad: totalFee - insEst,
+          };
+        }
+        return tp;
+      })
+    );
+    showToast('success', 'Procedure Added', `${proc.description} added to plan.`);
+  };
+
+  const createInvoice = (invData: Omit<Invoice, 'id' | 'invoiceNumber'>): Invoice => {
+    const locPrefix = invData.locationId === 'loc-vancouver' ? 'BC' : 'ON';
+    const randNum = Math.floor(100 + Math.random() * 900);
+    const newInv: Invoice = {
+      ...invData,
+      id: `inv-${Date.now()}`,
+      invoiceNumber: `INV-${locPrefix}-2026-${randNum}`,
+    };
+    setInvoices((prev) => [newInv, ...prev]);
+    addAuditLog('Invoice Generated', 'Billing', `Generated ${newInv.invoiceNumber} for $${newInv.totalCad.toFixed(2)} CAD`);
+    showToast('success', 'Invoice Generated', `${newInv.invoiceNumber} created.`);
+    return newInv;
+  };
+
+  const recordPayment = (
+    invoiceId: string,
+    paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>
+  ) => {
+    const receiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const newPayment: PaymentTransaction = {
+      ...paymentData,
+      id: `pay-${Date.now()}`,
+      receiptNumber,
+    };
+
+    setInvoices((prev) =>
+      prev.map((inv) => {
+        if (inv.id === invoiceId) {
+          const updatedPaid = inv.amountPaidCad + paymentData.amountCad;
+          const updatedBalance = Math.max(0, inv.totalCad - updatedPaid);
+          const newStatus = updatedBalance <= 0 ? 'Paid' : 'Partial';
+          return {
+            ...inv,
+            amountPaidCad: updatedPaid,
+            balanceCad: updatedBalance,
+            status: newStatus,
+            payments: [...inv.payments, newPayment],
+          };
+        }
+        return inv;
+      })
+    );
+
+    addAuditLog('Payment Recorded', 'Billing', `Recorded $${paymentData.amountCad.toFixed(2)} CAD via ${paymentData.method} (Receipt ${receiptNumber})`);
+    showToast('success', 'Payment Recorded', `Receipt #${receiptNumber} generated.`);
+  };
+
+  const sendMessage = (conversationId: string, content: string, channel: string) => {
+    const newMessage: MessageItem = {
+      id: `msg-${Date.now()}`,
+      conversationId,
+      patientId: 'pat-1', // default or resolved
+      sender: 'clinic',
+      senderName: currentStaff.name,
+      timestamp: new Date().toISOString(),
+      channel: channel as any,
+      deliveryStatus: 'sent',
+      content,
+    };
+
+    setConversations((prev) =>
+      prev.map((conv) => {
+        if (conv.id === conversationId) {
+          return {
+            ...conv,
+            lastMessage: content,
+            lastMessageTime: 'Just now',
+            messages: [...conv.messages, newMessage],
+          };
+        }
+        return conv;
+      })
+    );
+
+    addAuditLog('Message Dispatched', 'Patient CRM', `Sent message via ${channel} in conversation ${conversationId}`);
+    showToast('info', 'Message Sent', `Delivered via ${channel.toUpperCase()}`);
+  };
+
+  const toggleHumanTakeover = (conversationId: string) => {
+    setConversations((prev) =>
+      prev.map((conv) => {
+        if (conv.id === conversationId) {
+          const nextVal = !conv.humanTakeoverActive;
+          showToast('info', nextVal ? 'Human Takeover Activated' : 'AI Routing Restored', nextVal ? 'Automated responses paused for this conversation.' : 'AI Workforce will assist with replies.');
+          return { ...conv, humanTakeoverActive: nextVal };
+        }
+        return conv;
+      })
+    );
+  };
+
+  const approveAgentAction = (agentId: string, approvalId: string) => {
+    setAgents((prev) =>
+      prev.map((agent) => {
+        if (agent.id === agentId) {
+          const targetApproval = agent.pendingApprovals.find((a) => a.id === approvalId);
+          return {
+            ...agent,
+            pendingApprovals: agent.pendingApprovals.filter((a) => a.id !== approvalId),
+            totalTasksExecuted: agent.totalTasksExecuted + 1,
+            recentActivity: [
+              {
+                id: `act-${Date.now()}`,
+                timestamp: 'Just now',
+                action: targetApproval?.actionType || 'Action Approved',
+                status: 'success',
+                details: `Human approved: ${targetApproval?.summary}`,
+              },
+              ...agent.recentActivity,
+            ],
+          };
+        }
+        return agent;
+      })
+    );
+
+    addAuditLog('AI Agent Action Approved', 'AI Agent', `Supervisor approved action ${approvalId} for agent ${agentId}`);
+    showToast('success', 'Action Approved & Executed', 'The agent executed the scheduled task.');
+  };
+
+  const rejectAgentAction = (agentId: string, approvalId: string) => {
+    setAgents((prev) =>
+      prev.map((agent) => {
+        if (agent.id === agentId) {
+          return {
+            ...agent,
+            pendingApprovals: agent.pendingApprovals.filter((a) => a.id !== approvalId),
+            recentActivity: [
+              {
+                id: `act-${Date.now()}`,
+                timestamp: 'Just now',
+                action: 'Action Rejected',
+                status: 'system_alert',
+                details: 'Human supervisor cancelled this pending action.',
+              },
+              ...agent.recentActivity,
+            ],
+          };
+        }
+        return agent;
+      })
+    );
+    showToast('warning', 'Action Dismissed', 'Pending action was cancelled.');
+  };
+
+  const toggleAgentStatus = (agentId: string) => {
+    setAgents((prev) =>
+      prev.map((a) => {
+        if (a.id === agentId) {
+          const nextStatus = a.status === 'active' ? 'paused' : 'active';
+          showToast('info', `${a.name} ${nextStatus === 'active' ? 'Resumed' : 'Paused'}`, `Status updated to ${nextStatus}`);
+          return { ...a, status: nextStatus };
+        }
+        return a;
+      })
+    );
+  };
+
+  const simulateAgentExecution = (agentId: string, promptAction?: string) => {
+    const target = agents.find((a) => a.id === agentId);
+    if (!target) return;
+
+    const actionText = promptAction || `Executed automated audit: ${target.allowedTools[0] || 'Task'}`;
+    setAgents((prev) =>
+      prev.map((a) => {
+        if (a.id === agentId) {
+          return {
+            ...a,
+            lastActive: 'Just now',
+            totalTasksExecuted: a.totalTasksExecuted + 1,
+            recentActivity: [
+              {
+                id: `act-${Date.now()}`,
+                timestamp: 'Just now',
+                action: actionText,
+                status: 'success',
+                details: `Live execution simulation completed with 0 errors across Canadian clinic network.`,
+              },
+              ...a.recentActivity,
+            ],
+          };
+        }
+        return a;
+      })
+    );
+
+    addAuditLog('Simulated Agent Run', 'AI Agent', `${target.name} ran: ${actionText}`);
+    showToast('success', 'Agent Simulation Finished', `${target.name} completed action successfully.`);
+  };
+
+  const toggleWorkflowStatus = (id: string) => {
+    setWorkflows((prev) =>
+      prev.map((w) => {
+        if (w.id === id) {
+          const nextStatus = w.status === 'active' ? 'paused' : 'active';
+          return { ...w, status: nextStatus };
+        }
+        return w;
+      })
+    );
+    showToast('info', 'Workflow Status Updated', 'Automation trigger updated.');
+  };
+
+  const simulateWorkflowRun = (id: string) => {
+    setWorkflows((prev) =>
+      prev.map((w) => {
+        if (w.id === id) {
+          return {
+            ...w,
+            executionCount: w.executionCount + 1,
+            lastRun: 'Just now',
+          };
+        }
+        return w;
+      })
+    );
+    addAuditLog('Workflow Simulated', 'AI Agent', `Test run triggered for workflow #${id}`);
+    showToast('success', 'Workflow Triggered', 'Simulated trigger executed successfully.');
+  };
+
+  return (
+    <ClinicContext.Provider
+      value={{
+        activePage,
+        setActivePage,
+        selectedLocationId,
+        setSelectedLocationId,
+        locations,
+        currentLocation,
+        currentStaff,
+        setCurrentStaffId,
+        staffList,
+        patients,
+        filteredPatients,
+        selectedPatientId,
+        setSelectedPatientId,
+        activePatient,
+        patientSearchQuery,
+        setPatientSearchQuery,
+        registerPatient,
+        updatePatient,
+        patientProfileTab,
+        setPatientProfileTab,
+        appointments,
+        filteredAppointments,
+        createAppointment,
+        updateAppointmentStatus,
+        updateAppointment,
+        cancelAppointment,
+        toothRecords,
+        toothSystem,
+        setToothSystem,
+        updateToothCondition,
+        clinicalRecords,
+        addClinicalRecord,
+        signClinicalRecord,
+        treatmentPlans,
+        createTreatmentPlan,
+        updateTreatmentStatus,
+        addProcedureToPlan,
+        invoices,
+        createInvoice,
+        recordPayment,
+        conversations,
+        sendMessage,
+        toggleHumanTakeover,
+        agents,
+        approveAgentAction,
+        rejectAgentAction,
+        toggleAgentStatus,
+        simulateAgentExecution,
+        workflows,
+        toggleWorkflowStatus,
+        simulateWorkflowRun,
+        auditLogs,
+        addAuditLog,
+        isHelpOpen,
+        setIsHelpOpen,
+        isNotificationsOpen,
+        setIsNotificationsOpen,
+        toasts,
+        showToast,
+        dismissToast,
+        isBookApptOpen,
+        setIsBookApptOpen,
+        isNewPatientOpen,
+        setIsNewPatientOpen,
+      }}
+    >
+      {children}
+    </ClinicContext.Provider>
+  );
+};
+
+export const useClinic = () => {
+  const context = useContext(ClinicContext);
+  if (!context) {
+    throw new Error('useClinic must be used within a ClinicProvider');
+  }
+  return context;
+};

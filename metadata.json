@@ -1,0 +1,6 @@
+{
+  "name": "ClinicOS — AI Dental Practice Operating System",
+  "description": "Enterprise dental practice management platform for Canadian clinics and multi-location groups, featuring clinical records, interactive odontogram, scheduling, billing, and AI workforce automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
