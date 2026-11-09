@@ -139,6 +139,55 @@ export const createClinicPatient = async (
 };
 
 
+export const updateClinicPatientRecord = async (
+  organisationId: string,
+  patientId: string,
+  patient: Patient
+): Promise<void> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: patientRow, error: patientError } = await supabase.from('patients').update({
+    first_name: patient.firstName.trim(),
+    last_name: patient.lastName.trim(),
+    date_of_birth: patient.dateOfBirth || null,
+    gender: patient.gender,
+    phone: patient.phone || null,
+    email: patient.email || null,
+    address: patient.address.street || null,
+    city: patient.address.city || null,
+    province: patient.address.province || null,
+    postal_code: patient.address.postalCode || null,
+    location_id: patient.assignedLocationId && patient.assignedLocationId !== 'all' ? patient.assignedLocationId : null,
+    preferred_channel: patient.preferredChannel,
+    preferred_contact_method: patient.preferredChannel === 'webchat' ? 'email' : patient.preferredChannel,
+    emergency_contact: patient.emergencyContact,
+    dental_history: patient.dentalHistory,
+    insurance_details: patient.insurance,
+    consents: patient.consents,
+  }).eq('organisation_id', organisationId).eq('id', patientId).select('id').maybeSingle();
+  if (patientError) throw patientError;
+  if (!patientRow) throw new Error('Patient was not found in this clinic or you do not have permission to update it.');
+
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('Please sign in again before updating medical history.');
+  const historyPayload = {
+    organisation_id: organisationId,
+    patient_id: patientId,
+    medical_conditions: patient.medicalHistory.conditions.join(', '),
+    allergies: patient.medicalHistory.allergies.join(', '),
+    current_medications: patient.medicalHistory.medications.join(', '),
+    medical_alerts: patient.medicalHistory.smokingStatus,
+    smoking_status: patient.medicalHistory.smokingStatus,
+    pre_medication_required: patient.medicalHistory.preMedicationRequired,
+    physician_name: patient.medicalHistory.physicianName || null,
+    physician_phone: patient.medicalHistory.physicianPhone || null,
+    recorded_by: userData.user.id,
+  };
+  const { error: historyError } = await supabase.from('patient_medical_history')
+    .upsert(historyPayload, { onConflict: 'patient_id' });
+  if (historyError) throw historyError;
+};
+
 export const updateClinicPatientContact = async (
   organisationId: string,
   patientId: string,
