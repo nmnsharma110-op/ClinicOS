@@ -288,6 +288,10 @@ export const listClinicAppointments = async (organisationId: string): Promise<Ap
   if (error) throw error;
   const rows = (data || []) as DbAppointment[];
   if (!rows.length) return [];
+  const { data: clinicLocations, error: locationsError } = await supabase.from('locations')
+    .select('id,timezone').eq('organisation_id', organisationId);
+  if (locationsError) throw locationsError;
+  const timezoneByLocation = new Map((clinicLocations || []).map((location: any) => [location.id, location.timezone || 'America/Toronto']));
   const patientIds = [...new Set(rows.map(r => r.patient_id))];
   const practitionerIds = [...new Set(rows.map(r => r.practitioner_id).filter(Boolean))];
   const [{ data: patients, error: patientError }, { data: profiles, error: profileError }] = await Promise.all([
@@ -302,9 +306,19 @@ export const listClinicAppointments = async (organisationId: string): Promise<Ap
     const patient: any = patientMap.get(row.patient_id) || {};
     const practitioner: any = profileMap.get(row.practitioner_id) || {};
     const start = new Date(row.start_at), end = new Date(row.end_at);
-    const date = row.start_at.slice(0, 10);
-    const startTime = row.start_at.slice(11, 16);
-    const endTime = row.end_at.slice(11, 16);
+    const timeZone = timezoneByLocation.get(row.location_id) || 'America/Toronto';
+    const clinicDateTime = (value: Date) => {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(value).filter(part => part.type !== 'literal');
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      return { date: `${values.year}-${values.month}-${values.day}`, time: `${values.hour}:${values.minute}` };
+    };
+    const localStart = clinicDateTime(start), localEnd = clinicDateTime(end);
+    const date = localStart.date;
+    const startTime = localStart.time;
+    const endTime = localEnd.time;
     return {
       id: row.id, patientId: row.patient_id,
       patientName: [patient.first_name, patient.last_name].filter(Boolean).join(' ') || 'Patient',
@@ -418,4 +432,137 @@ export const updateClinicAppointmentStatus = async (organisationId: string, appo
     .eq('organisation_id', organisationId).eq('id', appointmentId).select('id').maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('Appointment not found in this clinic or permission denied.');
+};
+
+
+const fdiToUniversal = (fdi: number): string => {
+  const adult: Record<number, number> = {
+    18:1,17:2,16:3,15:4,14:5,13:6,12:7,11:8,21:9,22:10,23:11,24:12,25:13,26:14,27:15,28:16,
+    38:17,37:18,36:19,35:20,34:21,33:22,32:23,31:24,41:25,42:26,43:27,44:28,45:29,46:30,47:31,48:32,
+  };
+  const primary: Record<number, string> = {
+    55:'A',54:'B',53:'C',52:'D',51:'E',61:'F',62:'G',63:'H',64:'I',65:'J',
+    75:'K',74:'L',73:'M',72:'N',71:'O',81:'P',82:'Q',83:'R',84:'S',85:'T',
+  };
+  return String(adult[fdi] || primary[fdi] || fdi);
+};
+
+const universalToFdi = (tooth: number): number => {
+  const map: Record<number, number> = {
+    1:18,2:17,3:16,4:15,5:14,6:13,7:12,8:11,9:21,10:22,11:23,12:24,13:25,14:26,15:27,16:28,
+    17:38,18:37,19:36,20:35,21:34,22:33,23:32,24:31,25:41,26:42,27:43,28:44,29:45,30:46,31:47,32:48,
+  };
+  return map[tooth] || tooth;
+};
+
+const conditionToFinding: Record<string, string> = {
+  healthy: 'healthy', decay: 'cavity', restoration: 'filling', crown: 'crown',
+  root_canal: 'root_canal', missing: 'missing', implant: 'implant', impacted: 'other',
+};
+
+export const listClinicClinicalRecords = async (organisationId: string): Promise<ClinicalRecord[]> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('clinical_notes').select('*')
+    .eq('organisation_id', organisationId).order('created_at', { ascending: false });
+  if (error) throw error;
+  const rows = data || [];
+  const practitionerIds = [...new Set(rows.map((row: any) => row.practitioner_id || row.recorded_by).filter(Boolean))];
+  const { data: profiles, error: profilesError } = practitionerIds.length
+    ? await supabase.from('profiles').select('id,full_name,email').in('id', practitionerIds)
+    : { data: [], error: null } as any;
+  if (profilesError) throw profilesError;
+  const names = new Map((profiles || []).map((profile: any) => [profile.id, profile.full_name || profile.email || 'Clinic clinician']));
+  return rows.map((row: any) => ({
+    id: row.id, patientId: row.patient_id, locationId: row.location_id || '',
+    practitionerId: row.practitioner_id || row.recorded_by || '',
+    practitionerName: row.practitioner_name || names.get(row.practitioner_id || row.recorded_by) || 'Clinic clinician',
+    date: (row.created_at || '').slice(0, 10), appointmentId: row.appointment_id || undefined,
+    chiefComplaint: row.chief_complaint || '',
+    subjectiveNotes: row.subjective_notes || '',
+    objectiveFindings: row.objective_findings || row.examination_notes || '',
+    assessmentDiagnoses: row.assessment_diagnoses?.length ? row.assessment_diagnoses : (row.diagnosis_notes || '').split('\\n').filter(Boolean),
+    treatmentProvided: row.treatment_provided || row.treatment_notes || '',
+    isSigned: Boolean(row.is_signed), signedBy: row.signer_name || '',
+    signedAt: row.signed_at || undefined, digitalSignatureHash: row.signature_hash ? `SHA256:${row.signature_hash}` : undefined,
+  }));
+};
+
+export const createClinicClinicalRecord = async (
+  organisationId: string, record: Omit<ClinicalRecord, 'id' | 'isSigned'>
+): Promise<ClinicalRecord> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.rpc('create_clinical_note', {
+    p_organisation_id: organisationId, p_patient_id: record.patientId,
+    p_location_id: record.locationId || null, p_practitioner_name: record.practitionerName,
+    p_chief_complaint: record.chiefComplaint, p_subjective_notes: record.subjectiveNotes,
+    p_objective_findings: record.objectiveFindings, p_assessment_diagnoses: record.assessmentDiagnoses,
+    p_treatment_provided: record.treatmentProvided, p_appointment_id: record.appointmentId || null,
+  });
+  if (error) throw error;
+  const row = data as any;
+  return { ...record, id: row.id, isSigned: Boolean(row.is_signed), date: (row.created_at || '').slice(0, 10) };
+};
+
+export const signClinicClinicalRecord = async (recordId: string): Promise<ClinicalRecord> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.rpc('sign_clinical_note', { p_note_id: recordId });
+  if (error) throw error;
+  const row = data as any;
+  return {
+    id: row.id, patientId: row.patient_id, locationId: row.location_id || '',
+    practitionerId: row.practitioner_id || row.recorded_by || '', practitionerName: row.practitioner_name || '',
+    date: (row.created_at || '').slice(0, 10), chiefComplaint: row.chief_complaint || '',
+    subjectiveNotes: row.subjective_notes || '', objectiveFindings: row.objective_findings || '',
+    assessmentDiagnoses: row.assessment_diagnoses || [], treatmentProvided: row.treatment_provided || '',
+    isSigned: true, signedBy: row.signer_name || '', signedAt: row.signed_at,
+    digitalSignatureHash: row.signature_hash ? `SHA256:${row.signature_hash}` : undefined,
+  };
+};
+
+export const listClinicToothRecords = async (organisationId: string): Promise<Record<string, ToothRecord[]>> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('dental_chart_entries').select('*')
+    .eq('organisation_id', organisationId).order('recorded_at', { ascending: true });
+  if (error) throw error;
+  const latest = new Map<string, any>();
+  (data || []).forEach((row: any) => latest.set(`${row.patient_id}:${universalToFdi(Number(row.tooth_number))}`, row));
+  const result: Record<string, ToothRecord[]> = {};
+  latest.forEach((row: any) => {
+    let detail: any = {};
+    try { detail = row.description ? JSON.parse(row.description) : {}; } catch { detail = { notes: row.description || '' }; }
+    const tooth = universalToFdi(Number(row.tooth_number));
+    const condition = detail.condition || ({ cavity:'decay', filling:'restoration' } as Record<string,string>)[row.finding_type] || row.finding_type;
+    const record: ToothRecord = {
+      toothNumberFdi: tooth, toothNumberUniversal: fdiToUniversal(tooth),
+      isPrimary: tooth >= 51, quadrant: Math.floor(tooth / 10) as any,
+      condition: condition as ToothConditionType, surfaces: row.surfaces || [],
+      material: detail.material || undefined, notes: detail.notes || undefined,
+      lastUpdated: row.recorded_at,
+    };
+    (result[row.patient_id] ||= []).push(record);
+  });
+  return result;
+};
+
+export const saveClinicToothRecord = async (
+  organisationId: string, patientId: string, record: ToothRecord
+): Promise<void> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: userData } = await supabase.auth.getUser();
+  if (!userData.user) throw new Error('Please sign in again before updating the odontogram.');
+  const { data: patient, error: patientError } = await supabase.from('patients').select('id')
+    .eq('id', patientId).eq('organisation_id', organisationId).single();
+  if (patientError) throw patientError;
+  const { error } = await supabase.from('dental_chart_entries').insert({
+    organisation_id: organisationId, patient_id: patientId, tooth_number: record.toothNumberFdi,
+    surfaces: record.surfaces, finding_type: conditionToFinding[record.condition] || 'other',
+    description: JSON.stringify({ condition: record.condition, material: record.material || '', notes: record.notes || '' }),
+    recorded_by: userData.user.id,
+  });
+  if (error) throw error;
 };
