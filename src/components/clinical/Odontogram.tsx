@@ -108,16 +108,20 @@ export const Odontogram: React.FC<OdontogramProps> = ({ patientId, readOnly = fa
     }
   };
 
-  const handleApplyToothChanges = () => {
+  const handleApplyToothChanges = async () => {
     if (!selectedToothFdi) return;
-    updateToothCondition(
+    try {
+      await updateToothCondition(
       patientId,
       selectedToothFdi,
       editCondition,
       editSurfaces,
       editMaterial,
       editNotes
-    );
+      );
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'The dental chart could not be saved.');
+    }
   };
 
   const toggleSurface = (surface: ToothSurface) => {
