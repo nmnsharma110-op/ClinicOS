@@ -1,3 +1,4 @@
+// @ts-ignore Bun provides this test-only module at runtime.
 import { describe, expect, test } from 'bun:test';
 import { fdiToUniversal, isValidFdiTooth } from './dentalNotation';
 
