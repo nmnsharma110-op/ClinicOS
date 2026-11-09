@@ -21,10 +21,6 @@ export const RegisterPatientModal: React.FC = () => {
   } = useClinic();
 
   const defaultLoc = selectedLocationId === 'all' ? (locations[0]?.id || '') : selectedLocationId;
-  const resolvedAssignedLocationId = locations.some((location) => location.id === assignedLocationId)
-    ? assignedLocationId
-    : locations[0]?.id || '';
-
   // Personal Information
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -37,6 +33,11 @@ export const RegisterPatientModal: React.FC = () => {
   const [province, setProvince] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [assignedLocationId, setAssignedLocationId] = useState(defaultLoc);
+
+  const resolvedAssignedLocationId = locations.some((location) => location.id === assignedLocationId)
+    ? assignedLocationId
+    : locations[0]?.id || '';
+
   const [preferredChannel, setPreferredChannel] = useState<CommunicationChannel>('sms');
 
   // Emergency Contact
