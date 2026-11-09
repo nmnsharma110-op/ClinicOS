@@ -7,6 +7,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { listClinicTreatmentPlans, createClinicTreatmentPlan as persistTreatmentPlan, updateClinicTreatmentPlanStatus, addClinicTreatmentPlanItem, listClinicInvoices, createClinicInvoice as persistInvoice, recordClinicInvoicePayment } from '../lib/billingService';
 import { listClinicConversations, sendClinicMessage, setClinicConversationTakeover, createClinicConversation } from '../lib/communicationsService';
+import { ensureClinicAIWorkspace, listClinicAIWorkspace, setClinicAIAgentStatus, setClinicWorkflowStatus, recordClinicAITestRun } from '../lib/aiOperationsService';
 import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus, listClinicClinicalRecords, createClinicClinicalRecord, signClinicClinicalRecord, listClinicToothRecords, saveClinicToothRecord } from '../lib/patientService';
 import {
   ClinicLocation,
@@ -138,15 +139,15 @@ interface ClinicContextType {
 
   // AI Workforce Agents
   agents: AIAgent[];
-  approveAgentAction: (agentId: string, approvalId: string) => void;
-  rejectAgentAction: (agentId: string, approvalId: string) => void;
-  toggleAgentStatus: (agentId: string) => void;
-  simulateAgentExecution: (agentId: string, promptAction?: string) => void;
+  approveAgentAction: (agentId: string, approvalId: string) => Promise<void>;
+  rejectAgentAction: (agentId: string, approvalId: string) => Promise<void>;
+  toggleAgentStatus: (agentId: string) => Promise<void>;
+  simulateAgentExecution: (agentId: string, promptAction?: string) => Promise<void>;
 
   // Automations
   workflows: WorkflowAutomation[];
-  toggleWorkflowStatus: (id: string) => void;
-  simulateWorkflowRun: (id: string) => void;
+  toggleWorkflowStatus: (id: string) => Promise<void>;
+  simulateWorkflowRun: (id: string) => Promise<void>;
 
   // Audit Logs
   auditLogs: AuditLogItem[];
@@ -320,6 +321,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     let active = true;
     if (!organisationId) return;
+    setAgents([]);
+    setWorkflows([]);
+    const loadAIWorkspace = async () => {
+      try {
+        await ensureClinicAIWorkspace(organisationId, SEED_AGENTS, SEED_WORKFLOWS);
+        const workspace = await listClinicAIWorkspace(organisationId);
+        if (!active) return;
+        setAgents(workspace.agents);
+        setWorkflows(workspace.workflows);
+      } catch (error) {
+        if (active) showToast('error', 'AI workspace could not be loaded', error instanceof Error ? error.message : 'Check clinic permissions and AI workspace migration.');
+      }
+    };
+    void loadAIWorkspace();
+    return () => { active = false; };
+  }, [organisationId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!organisationId) return;
     setConversations([]);
     listClinicConversations(organisationId)
       .then(rows => { if (active) setConversations(rows); })
@@ -375,12 +396,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [conversations, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_agents`, JSON.stringify(agents));
-  }, [agents]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_agents`, JSON.stringify(agents));
+  }, [agents, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_workflows`, JSON.stringify(workflows));
-  }, [workflows]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_workflows`, JSON.stringify(workflows));
+  }, [workflows, organisationId]);
 
   useEffect(() => {
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_logs`, JSON.stringify(auditLogs));
@@ -696,133 +717,87 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const approveAgentAction = (agentId: string, approvalId: string) => {
-    setAgents((prev) =>
-      prev.map((agent) => {
-        if (agent.id === agentId) {
-          const targetApproval = agent.pendingApprovals.find((a) => a.id === approvalId);
-          return {
-            ...agent,
-            pendingApprovals: agent.pendingApprovals.filter((a) => a.id !== approvalId),
-            totalTasksExecuted: agent.totalTasksExecuted + 1,
-            recentActivity: [
-              {
-                id: `act-${Date.now()}`,
-                timestamp: 'Just now',
-                action: targetApproval?.actionType || 'Action Approved',
-                status: 'success',
-                details: `Human approved: ${targetApproval?.summary}`,
-              },
-              ...agent.recentActivity,
-            ],
-          };
-        }
-        return agent;
-      })
-    );
-
-    addAuditLog('AI Agent Action Approved', 'AI Agent', `Supervisor approved action ${approvalId} for agent ${agentId}`);
-    showToast('success', 'Action Approved & Executed', 'The agent executed the scheduled task.');
+  const approveAgentAction = async (agentId: string, approvalId: string) => {
+    if (organisationId) {
+      showToast('info', 'Approval queue unavailable', 'Live approval execution is not connected yet. No external action was performed.');
+      return;
+    }
+    setAgents(prev => prev.map(agent => agent.id !== agentId ? agent : ({
+      ...agent,
+      pendingApprovals: agent.pendingApprovals.filter(item => item.id !== approvalId),
+      recentActivity: [{ id: `act-${Date.now()}`, timestamp: 'Just now', action: 'Approval recorded in demo', status: 'success', details: 'Demo approval only. No external action was executed.' }, ...agent.recentActivity],
+    })));
+    showToast('success', 'Demo approval recorded', 'No external action was executed.');
   };
 
-  const rejectAgentAction = (agentId: string, approvalId: string) => {
-    setAgents((prev) =>
-      prev.map((agent) => {
-        if (agent.id === agentId) {
-          return {
-            ...agent,
-            pendingApprovals: agent.pendingApprovals.filter((a) => a.id !== approvalId),
-            recentActivity: [
-              {
-                id: `act-${Date.now()}`,
-                timestamp: 'Just now',
-                action: 'Action Rejected',
-                status: 'system_alert',
-                details: 'Human supervisor cancelled this pending action.',
-              },
-              ...agent.recentActivity,
-            ],
-          };
-        }
-        return agent;
-      })
-    );
-    showToast('warning', 'Action Dismissed', 'Pending action was cancelled.');
+  const rejectAgentAction = async (agentId: string, approvalId: string) => {
+    if (organisationId) {
+      showToast('info', 'Approval queue unavailable', 'Live approval records are not connected yet.');
+      return;
+    }
+    setAgents(prev => prev.map(agent => agent.id !== agentId ? agent : ({
+      ...agent, pendingApprovals: agent.pendingApprovals.filter(item => item.id !== approvalId),
+    })));
+    showToast('warning', 'Demo action dismissed', 'No live action was affected.');
   };
 
-  const toggleAgentStatus = (agentId: string) => {
-    setAgents((prev) =>
-      prev.map((a) => {
-        if (a.id === agentId) {
-          const nextStatus = a.status === 'active' ? 'paused' : 'active';
-          showToast('info', `${a.name} ${nextStatus === 'active' ? 'Resumed' : 'Paused'}`, `Status updated to ${nextStatus}`);
-          return { ...a, status: nextStatus };
-        }
-        return a;
-      })
-    );
-  };
-
-  const simulateAgentExecution = (agentId: string, promptAction?: string) => {
-    const target = agents.find((a) => a.id === agentId);
+  const toggleAgentStatus = async (agentId: string) => {
+    const target = agents.find(agent => agent.id === agentId);
     if (!target) return;
-
-    const actionText = promptAction || `Executed automated audit: ${target.allowedTools[0] || 'Task'}`;
-    setAgents((prev) =>
-      prev.map((a) => {
-        if (a.id === agentId) {
-          return {
-            ...a,
-            lastActive: 'Just now',
-            totalTasksExecuted: a.totalTasksExecuted + 1,
-            recentActivity: [
-              {
-                id: `act-${Date.now()}`,
-                timestamp: 'Just now',
-                action: actionText,
-                status: 'success',
-                details: `Live execution simulation completed with 0 errors across Canadian clinic network.`,
-              },
-              ...a.recentActivity,
-            ],
-          };
-        }
-        return a;
-      })
-    );
-
-    addAuditLog('Simulated Agent Run', 'AI Agent', `${target.name} ran: ${actionText}`);
-    showToast('success', 'Agent Simulation Finished', `${target.name} completed action successfully.`);
+    const nextStatus = target.status === 'active' ? 'paused' : 'active';
+    try {
+      if (organisationId) await setClinicAIAgentStatus(organisationId, target.code, nextStatus);
+      setAgents(prev => prev.map(agent => agent.id === agentId ? { ...agent, status: nextStatus } : agent));
+      showToast('info', `${target.name} ${nextStatus === 'active' ? 'Resumed' : 'Paused'}`, 'Agent setting saved.');
+    } catch (error) {
+      showToast('error', 'Agent status was not saved', error instanceof Error ? error.message : 'Check administrator permissions.');
+    }
   };
 
-  const toggleWorkflowStatus = (id: string) => {
-    setWorkflows((prev) =>
-      prev.map((w) => {
-        if (w.id === id) {
-          const nextStatus = w.status === 'active' ? 'paused' : 'active';
-          return { ...w, status: nextStatus };
-        }
-        return w;
-      })
-    );
-    showToast('info', 'Workflow Status Updated', 'Automation trigger updated.');
+  const simulateAgentExecution = async (agentId: string, promptAction?: string) => {
+    const target = agents.find(agent => agent.id === agentId);
+    if (!target) return;
+    const actionText = promptAction || `Test: ${target.allowedTools[0] || 'Agent capability'}`;
+    try {
+      if (organisationId) await recordClinicAITestRun(organisationId, 'agent_test', target.code, actionText, { mode: 'simulation' });
+      setAgents(prev => prev.map(agent => agent.id !== agentId ? agent : ({
+        ...agent, lastActive: 'Just now',
+        totalTasksExecuted: organisationId ? agent.totalTasksExecuted + 1 : agent.totalTasksExecuted + 1,
+        recentActivity: [{ id: `act-${Date.now()}`, timestamp: 'Just now', action: actionText, status: 'success', details: 'Test run recorded. No AI model or external tools were executed.' }, ...agent.recentActivity],
+      })));
+      addAuditLog('AI Agent Test Run', 'AI Agent', `${target.name}: ${actionText}. Test only; no external action.`);
+      showToast('success', 'Agent test recorded', 'This was a logged simulation, not a live AI execution.');
+    } catch (error) {
+      showToast('error', 'Agent test could not be recorded', error instanceof Error ? error.message : 'Check administrator permissions.');
+    }
   };
 
-  const simulateWorkflowRun = (id: string) => {
-    setWorkflows((prev) =>
-      prev.map((w) => {
-        if (w.id === id) {
-          return {
-            ...w,
-            executionCount: w.executionCount + 1,
-            lastRun: 'Just now',
-          };
-        }
-        return w;
-      })
-    );
-    addAuditLog('Workflow Simulated', 'AI Agent', `Test run triggered for workflow #${id}`);
-    showToast('success', 'Workflow Triggered', 'Simulated trigger executed successfully.');
+  const toggleWorkflowStatus = async (id: string) => {
+    const target = workflows.find(workflow => workflow.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'paused' : 'active';
+    try {
+      if (organisationId) await setClinicWorkflowStatus(organisationId, id, nextStatus);
+      setWorkflows(prev => prev.map(workflow => workflow.id === id ? { ...workflow, status: nextStatus } : workflow));
+      showToast('info', 'Workflow status updated', 'Configuration saved. Background triggers are not running yet.');
+    } catch (error) {
+      showToast('error', 'Workflow status was not saved', error instanceof Error ? error.message : 'Check administrator permissions.');
+    }
+  };
+
+  const simulateWorkflowRun = async (id: string) => {
+    const target = workflows.find(workflow => workflow.id === id);
+    if (!target) return;
+    try {
+      if (organisationId) await recordClinicAITestRun(organisationId, 'workflow_test', id, target.title, { mode: 'simulation' });
+      setWorkflows(prev => prev.map(workflow => workflow.id === id ? {
+        ...workflow, executionCount: workflow.executionCount + 1, lastRun: 'Test run recorded',
+      } : workflow));
+      addAuditLog('Workflow Test Run', 'AI Agent', `${target.title}. Test only; no automation trigger executed.`);
+      showToast('success', 'Workflow test recorded', 'No messages, payments, or external actions were triggered.');
+    } catch (error) {
+      showToast('error', 'Workflow test could not be recorded', error instanceof Error ? error.message : 'Check administrator permissions.');
+    }
   };
 
   return (
