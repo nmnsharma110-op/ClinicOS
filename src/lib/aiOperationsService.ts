@@ -17,10 +17,10 @@ export const ensureClinicAIWorkspace = async (organisationId: string, agents: AI
   if (!supabase) throw new Error('Supabase is not configured.');
   const { error } = await supabase.rpc('ensure_clinic_ai_workspace', {
     p_organisation_id: organisationId,
-    p_agents: agents.map(({ code, name, role, description, status, autonomyLevel, allowedTools, requiresApprovalFor }) =>
-      ({ code, name, role, description, status, autonomyLevel, allowedTools, requiresApprovalFor })),
-    p_workflows: workflows.map(({ id, title, trigger, conditions, action, delayText, requiresApproval, status }) =>
-      ({ id, title, trigger, conditions, action, delayText, requiresApproval, status })),
+    p_agents: agents.map(({ code, name, role, description, autonomyLevel, allowedTools, requiresApprovalFor }) =>
+      ({ code, name, role, description, status: 'paused', autonomyLevel, allowedTools, requiresApprovalFor })),
+    p_workflows: workflows.map(({ id, title, trigger, conditions, action, delayText, requiresApproval }) =>
+      ({ id, title, trigger, conditions, action, delayText, requiresApproval, status: 'paused' })),
   });
   if (error) throw error;
 };
