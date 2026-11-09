@@ -39,7 +39,14 @@ export const AppointmentsPage: React.FC = () => {
 
   const [calendarView, setCalendarView] = useState<'day' | 'week' | 'month'>('day');
   const [selectedPractitionerId, setSelectedPractitionerId] = useState<string>('all');
-  const [currentDate] = useState('2026-11-03'); // Demo Tuesday date
+  const [currentDate, setCurrentDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const selectedDate = new Date(`${currentDate}T12:00:00`);
+  const selectedDayLabel = selectedDate.toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const shiftCalendarDate = (days: number) => {
+    const next = new Date(`${currentDate}T12:00:00`);
+    next.setDate(next.getDate() + days);
+    setCurrentDate(next.toLocaleDateString('en-CA'));
+  }
 
   // Practitioners filter
   const displayedAppointments = filteredAppointments.filter((a) => {
@@ -49,6 +56,7 @@ export const AppointmentsPage: React.FC = () => {
   });
 
   // Operatories for the active location or consolidated
+  const dayAppointments = displayedAppointments.filter((appointment) => appointment.date === currentDate);
   const activeLocObj = locations.find((l) => l.id === selectedLocationId);
   const operatories = activeLocObj
     ? activeLocObj.operatories
@@ -92,7 +100,12 @@ export const AppointmentsPage: React.FC = () => {
           <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
             <span>Scheduling Command</span>
             <span>·</span>
-            <span>{currentDate} (Tuesday)</span>
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label="Previous day" onClick={() => shiftCalendarDate(-1)} className="p-1 rounded hover:bg-slate-100"><ChevronLeft className="w-3.5 h-3.5" /></button>
+              <span>{selectedDayLabel}</span>
+              <button type="button" aria-label="Next day" onClick={() => shiftCalendarDate(1)} className="p-1 rounded hover:bg-slate-100"><ChevronRight className="w-3.5 h-3.5" /></button>
+              <button type="button" onClick={() => setCurrentDate(new Date().toLocaleDateString('en-CA'))} className="ml-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-50">Today</button>
+            </div>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             Appointment Management & Calendar
@@ -189,7 +202,7 @@ export const AppointmentsPage: React.FC = () => {
             {/* Operatory Content Columns */}
             <div className="grid grid-cols-4 gap-4 pt-4 min-h-[500px]">
               {operatories.map((op) => {
-                const chairAppts = displayedAppointments.filter((a) => a.operatory === op);
+                const chairAppts = dayAppointments.filter((a) => a.operatory === op && (selectedLocationId === 'all' || a.locationId === selectedLocationId));
                 return (
                   <div key={op} className="space-y-3 bg-slate-50/50 p-2 rounded-xl border border-dashed border-slate-200">
                     {chairAppts.length === 0 ? (
