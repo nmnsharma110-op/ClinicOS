@@ -72,14 +72,15 @@ export const AIWorkforcePage: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
-            <span>Enterprise Autonomous Intelligence</span>
+            <span>AI Operations & Governance</span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             AI Workforce Command Centre
           </h2>
           <p className="text-xs text-slate-500">
-            8 autonomous practice operational agents with human-in-the-loop oversight and Canadian safety governance.
+            8 configurednomous practice operational agents with human-in-the-loop oversight and Canadian safety governance.
           </p>
+          <p className="mt-2 text-[11px] text-amber-700">Agents are configuration-only and default to paused. Test runs do not execute real AI actions.</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -126,7 +127,7 @@ export const AIWorkforcePage: React.FC = () => {
                     onClick={() => approveAgentAction(pa.agentId, pa.id)}
                     className="px-3 py-1 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded shadow-xs"
                   >
-                    Approve & Run
+                    Approve (demo only)
                   </button>
                 </div>
               </div>
