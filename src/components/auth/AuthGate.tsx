@@ -165,6 +165,26 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     } finally { setBusy(false); }
   };
 
+  const sendPasswordReset = async () => {
+    if (!supabase || !email.trim()) {
+      setMessage('Enter your account email first, then choose Forgot password.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: window.location.origin,
+      });
+      if (error) throw error;
+      setMessage('If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not request a password reset.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const resendConfirmation = async () => {
     if (!supabase || !email.trim()) return;
     setBusy(true);
@@ -258,6 +278,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {pendingConfirmation && (
             <button type="button" onClick={() => void resendConfirmation()} disabled={busy || !email.trim()} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
               {busy ? 'Sending…' : 'Resend confirmation email'}
+            </button>
+          )}
+          {mode === 'signin' && (
+            <button type="button" onClick={() => void sendPasswordReset()} disabled={busy} className="w-full text-sm font-semibold text-indigo-700 hover:underline disabled:opacity-50">
+              Forgot password?
             </button>
           )}
           <button disabled={busy} className={buttonClass}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in to ClinicOS' : 'Create account'}</button>
