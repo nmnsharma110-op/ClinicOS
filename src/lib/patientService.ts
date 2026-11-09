@@ -334,8 +334,8 @@ export const listClinicAppointments = async (organisationId: string): Promise<Ap
 };
 
 const clinicWallTimeToUtc = (date: string, time: string, timeZone: string): Date => {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(date);
-  const clock = /^(\\d{2}):(\\d{2})$/.exec(time);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const clock = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match || !clock) throw new Error('Enter a valid appointment date and time.');
   const desired = {
     year: Number(match[1]), month: Number(match[2]), day: Number(match[3]),
