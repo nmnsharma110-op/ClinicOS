@@ -27,6 +27,8 @@ import { CommunicationChannel } from '../types';
 export const CommunicationsPage: React.FC = () => {
   const {
     conversations,
+    patients,
+    createConversation,
     sendMessage,
     toggleHumanTakeover,
     setSelectedPatientId,
@@ -39,6 +41,9 @@ export const CommunicationsPage: React.FC = () => {
   const [channelFilter, setChannelFilter] = useState<'all' | CommunicationChannel>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [draftReply, setDraftReply] = useState('');
+  const [showNewConversation, setShowNewConversation] = useState(false);
+  const [newPatientId, setNewPatientId] = useState('');
+  const [newChannel, setNewChannel] = useState<CommunicationChannel>('sms');
 
   const activeConversation =
     conversations.find((c) => c.id === activeConvId) || conversations[0];
@@ -60,6 +65,23 @@ export const CommunicationsPage: React.FC = () => {
       setDraftReply('');
     } catch (error) {
       showToast('error', 'Message could not be saved', error instanceof Error ? error.message : 'Please try again.');
+    }
+  };
+
+  const handleCreateConversation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPatientId) {
+      showToast('warning', 'Select a patient', 'Choose a patient before opening a conversation.');
+      return;
+    }
+    try {
+      const id = await createConversation(newPatientId, newChannel);
+      setActiveConvId(id);
+      setChannelFilter('all');
+      setShowNewConversation(false);
+      showToast('success', 'Conversation ready', 'The internal ClinicOS conversation has been opened.');
+    } catch (error) {
+      showToast('error', 'Could not open conversation', error instanceof Error ? error.message : 'Please try again.');
     }
   };
 
@@ -105,6 +127,32 @@ export const CommunicationsPage: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-3 min-h-[600px]">
         {/* Left Column: Conversations List */}
         <div className="border-r border-slate-200 flex flex-col bg-slate-50/50">
+          <div className="p-3 border-b border-slate-200">
+            <button type="button" onClick={() => setShowNewConversation(value => !value)}
+              className="w-full rounded-lg bg-slate-900 text-white px-3 py-2 text-xs font-semibold hover:bg-slate-800">
+              {showNewConversation ? 'Close new conversation' : '+ New conversation'}
+            </button>
+            {showNewConversation && (
+              <form onSubmit={handleCreateConversation} className="mt-3 space-y-2">
+                <select value={newPatientId} onChange={e => setNewPatientId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" required>
+                  <option value="">Select patient</option>
+                  {patients.map(patient => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}
+                </select>
+                <select value={newChannel} onChange={e => setNewChannel(e.target.value as CommunicationChannel)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
+                  <option value="sms">SMS</option><option value="whatsapp">WhatsApp</option>
+                  <option value="email">Email</option><option value="webchat">Web Chat</option>
+                </select>
+                <button type="submit" disabled={!patients.length}
+                  className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  Open inbox thread
+                </button>
+                {!patients.length && <p className="text-[11px] text-slate-500">Add a patient before creating a conversation.</p>}
+              </form>
+            )}
+          </div>
+
           {/* Search & Channel Filter */}
           <div className="p-3 border-b border-slate-200 space-y-2">
             <div className="relative">
