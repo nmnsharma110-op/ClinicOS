@@ -495,7 +495,7 @@ export const createClinicClinicalRecord = async (
   if (!supabase) throw new Error('Supabase is not configured.');
   const { data, error } = await supabase.rpc('create_clinical_note', {
     p_organisation_id: organisationId, p_patient_id: record.patientId,
-    p_location_id: record.locationId || null, p_practitioner_name: record.practitionerName,
+    p_location_id: record.locationId && record.locationId !== 'all' ? record.locationId : null, p_practitioner_name: record.practitionerName,
     p_chief_complaint: record.chiefComplaint, p_subjective_notes: record.subjectiveNotes,
     p_objective_findings: record.objectiveFindings, p_assessment_diagnoses: record.assessmentDiagnoses,
     p_treatment_provided: record.treatmentProvided, p_appointment_id: record.appointmentId || null,
