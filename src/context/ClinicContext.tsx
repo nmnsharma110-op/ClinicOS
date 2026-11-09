@@ -872,6 +872,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createInvoice,
         recordPayment,
         conversations,
+        createConversation,
         sendMessage,
         toggleHumanTakeover,
         agents,
