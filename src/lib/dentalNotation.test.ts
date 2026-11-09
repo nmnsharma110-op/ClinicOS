@@ -21,7 +21,8 @@ describe('FDI odontogram notation', () => {
   test('maps permanent and primary FDI numbers to Universal notation', () => {
     expect(fdiToUniversal(16)).toBe('3');
     expect(fdiToUniversal(28)).toBe('16');
-    expect(fdiToUniversal(55)).toBe('E');
+    expect(fdiToUniversal(55)).toBe('A');
+    expect(fdiToUniversal(51)).toBe('E');
     expect(fdiToUniversal(85)).toBe('T');
   });
 });
