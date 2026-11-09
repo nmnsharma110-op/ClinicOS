@@ -260,7 +260,7 @@ export const AIWorkforcePage: React.FC = () => {
                       }}
                       className="text-blue-600 hover:text-blue-800 font-semibold text-[11px] flex items-center gap-1"
                     >
-                      <Sparkles className="w-3 h-3" /> Simulate Task
+                      <Sparkles className="w-3 h-3" /> Record Test Run
                     </button>
                   </div>
                 </div>
