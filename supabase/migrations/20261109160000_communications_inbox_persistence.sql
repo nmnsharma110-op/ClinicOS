@@ -123,4 +123,9 @@ BEGIN
     VALUES(p_organisation_id,p_patient_id,p_channel) RETURNING id INTO v_id;
   RETURN v_id;
 END; $$;
+REVOKE ALL ON FUNCTION public.send_clinic_message(uuid,uuid,text,text,text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_conversation_human_takeover(uuid,uuid,boolean) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_patient_conversation(uuid,uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.send_clinic_message(uuid,uuid,text,text,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_conversation_human_takeover(uuid,uuid,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_patient_conversation(uuid,uuid,text) TO authenticated;
