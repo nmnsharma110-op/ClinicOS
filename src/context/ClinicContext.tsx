@@ -5,6 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { listClinicTreatmentPlans, createClinicTreatmentPlan as persistTreatmentPlan, updateClinicTreatmentPlanStatus, addClinicTreatmentPlanItem, listClinicInvoices, createClinicInvoice as persistInvoice, recordClinicInvoicePayment } from '../lib/billingService';
 import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus, listClinicClinicalRecords, createClinicClinicalRecord, signClinicClinicalRecord, listClinicToothRecords, saveClinicToothRecord } from '../lib/patientService';
 import {
   ClinicLocation,
@@ -119,14 +120,14 @@ interface ClinicContextType {
 
   // Treatment Plans
   treatmentPlans: TreatmentPlan[];
-  createTreatmentPlan: (plan: Omit<TreatmentPlan, 'id' | 'createdAt'>) => TreatmentPlan;
-  updateTreatmentStatus: (id: string, status: TreatmentStatus, patientApproved?: boolean) => void;
-  addProcedureToPlan: (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>) => void;
+  createTreatmentPlan: (plan: Omit<TreatmentPlan, 'id' | 'createdAt'>) => Promise<TreatmentPlan>;
+  updateTreatmentStatus: (id: string, status: TreatmentStatus, patientApproved?: boolean) => Promise<void>;
+  addProcedureToPlan: (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>) => Promise<void>;
 
   // Invoices & Billing
   invoices: Invoice[];
-  createInvoice: (invoice: Omit<Invoice, 'id' | 'invoiceNumber'>) => Invoice;
-  recordPayment: (invoiceId: string, payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => void;
+  createInvoice: (invoice: Omit<Invoice, 'id' | 'invoiceNumber'>) => Promise<Invoice>;
+  recordPayment: (invoiceId: string, payment: Omit<PaymentTransaction, 'id' | 'receiptNumber'>) => Promise<void>;
 
   // Communications
   conversations: Conversation[];
@@ -210,12 +211,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Treatment Plans
   const [treatmentPlans, setTreatmentPlans] = useState<TreatmentPlan[]>(() => {
+    if (organisationId) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_treatment`);
     return saved ? JSON.parse(saved) : SEED_TREATMENT_PLANS;
   });
 
   // Invoices
   const [invoices, setInvoices] = useState<Invoice[]>(() => {
+    if (organisationId) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_invoices`);
     return saved ? JSON.parse(saved) : SEED_INVOICES;
   });
@@ -296,6 +299,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     let active = true;
+    if (!organisationId) return;
+    setTreatmentPlans([]);
+    setInvoices([]);
+    Promise.all([listClinicTreatmentPlans(organisationId), listClinicInvoices(organisationId)])
+      .then(([plans, invoiceRows]) => {
+        if (!active) return;
+        setTreatmentPlans(plans);
+        setInvoices(invoiceRows);
+      })
+      .catch(error => {
+        if (active) showToast('error', 'Billing and treatment data could not be loaded', error instanceof Error ? error.message : 'Check database migration and clinic permissions.');
+      });
+    return () => { active = false; };
+  }, [organisationId]);
+
+  useEffect(() => {
+    let active = true;
     if (!organisationId) { setPatientsLoading(false); return; }
     setPatients([]);
     setPatientsLoading(true);
@@ -328,12 +348,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [clinicalRecords, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_treatment`, JSON.stringify(treatmentPlans));
-  }, [treatmentPlans]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_treatment`, JSON.stringify(treatmentPlans));
+  }, [treatmentPlans, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_invoices`, JSON.stringify(invoices));
-  }, [invoices]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_invoices`, JSON.stringify(invoices));
+  }, [invoices, organisationId]);
 
   useEffect(() => {
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_convs`, JSON.stringify(conversations));
@@ -552,104 +572,66 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('success', 'Record Digitally Signed', 'Record signed in demo mode.');
   };
 
-  const createTreatmentPlan = (planData: Omit<TreatmentPlan, 'id' | 'createdAt'>): TreatmentPlan => {
-    const newPlan: TreatmentPlan = {
-      ...planData,
-      id: `tp-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-    setTreatmentPlans((prev) => [newPlan, ...prev]);
-    addAuditLog('Treatment Plan Created', 'Clinical', `Created "${newPlan.title}" for patient ${newPlan.patientId}`);
-    showToast('success', 'Treatment Plan Created', `${newPlan.title} is now in ${newPlan.status} status.`);
+  const createTreatmentPlan = async (planData: Omit<TreatmentPlan, 'id' | 'createdAt'>): Promise<TreatmentPlan> => {
+    const newPlan = organisationId
+      ? await persistTreatmentPlan(organisationId, planData)
+      : { ...planData, id: 'tp-' + Date.now(), createdAt: new Date().toISOString().split('T')[0] };
+    setTreatmentPlans(prev => [newPlan, ...prev]);
+    addAuditLog('Treatment Plan Created', 'Clinical', 'Created "' + newPlan.title + '" for patient ' + newPlan.patientId);
+    showToast('success', 'Treatment Plan Created', newPlan.title + ' is now in ' + newPlan.status + ' status.');
     return newPlan;
   };
 
-  const updateTreatmentStatus = (id: string, status: TreatmentStatus, patientApproved?: boolean) => {
-    setTreatmentPlans((prev) =>
-      prev.map((tp) =>
-        tp.id === id
-          ? {
-              ...tp,
-              status,
-              ...(patientApproved !== undefined ? { patientApproved, approvedDate: new Date().toISOString().split('T')[0] } : {}),
-            }
-          : tp
-      )
-    );
-    addAuditLog('Treatment Plan Status Changed', 'Clinical', `Plan ${id} updated to ${status}`);
-    showToast('info', 'Plan Status Updated', `Treatment plan is now marked as ${status}`);
+  const updateTreatmentStatus = async (id: string, status: TreatmentStatus, patientApproved?: boolean): Promise<void> => {
+    if (organisationId) await updateClinicTreatmentPlanStatus(organisationId, id, status, patientApproved);
+    setTreatmentPlans(prev => prev.map(tp => tp.id === id ? {
+      ...tp, status,
+      ...(patientApproved !== undefined ? { patientApproved, approvedDate: new Date().toISOString().split('T')[0] } : {}),
+    } : tp));
+    addAuditLog('Treatment Plan Status Changed', 'Clinical', 'Plan ' + id + ' updated to ' + status);
+    showToast('success', 'Plan Status Updated', 'Treatment plan is now marked as ' + status);
   };
 
-  const addProcedureToPlan = (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>) => {
-    const newProc: TreatmentProcedureItem = {
-      ...proc,
-      id: `proc-${Date.now()}`,
-    };
-    setTreatmentPlans((prev) =>
-      prev.map((tp) => {
-        if (tp.id === planId) {
-          const updatedProcs = [...tp.procedures, newProc];
-          const totalFee = updatedProcs.reduce((acc, p) => acc + p.feeCad, 0);
-          const insEst = updatedProcs.reduce((acc, p) => acc + p.estimatedInsuranceCad, 0);
-          return {
-            ...tp,
-            procedures: updatedProcs,
-            totalFeeCad: totalFee,
-            insuranceEstimatedCad: insEst,
-            patientEstimatedCad: totalFee - insEst,
-          };
-        }
-        return tp;
-      })
-    );
-    showToast('success', 'Procedure Added', `${proc.description} added to plan.`);
+  const addProcedureToPlan = async (planId: string, proc: Omit<TreatmentProcedureItem, 'id'>): Promise<void> => {
+    const newProc = organisationId
+      ? await addClinicTreatmentPlanItem(organisationId, planId, proc)
+      : { ...proc, id: 'proc-' + Date.now() };
+    setTreatmentPlans(prev => prev.map(tp => {
+      if (tp.id !== planId) return tp;
+      const updatedProcs = [...tp.procedures, newProc];
+      const totalFee = updatedProcs.reduce((acc, item) => acc + item.feeCad, 0);
+      const insurance = updatedProcs.reduce((acc, item) => acc + item.estimatedInsuranceCad, 0);
+      return { ...tp, procedures: updatedProcs, totalFeeCad: totalFee, insuranceEstimatedCad: insurance, patientEstimatedCad: totalFee - insurance };
+    }));
+    showToast('success', 'Procedure Added', proc.description + ' added to plan.');
   };
 
-  const createInvoice = (invData: Omit<Invoice, 'id' | 'invoiceNumber'>): Invoice => {
+  const createInvoice = async (invData: Omit<Invoice, 'id' | 'invoiceNumber'>): Promise<Invoice> => {
     const locPrefix = invData.locationId === 'loc-vancouver' ? 'BC' : 'ON';
-    const randNum = Math.floor(100 + Math.random() * 900);
-    const newInv: Invoice = {
-      ...invData,
-      id: `inv-${Date.now()}`,
-      invoiceNumber: `INV-${locPrefix}-2026-${randNum}`,
-    };
-    setInvoices((prev) => [newInv, ...prev]);
-    addAuditLog('Invoice Generated', 'Billing', `Generated ${newInv.invoiceNumber} for $${newInv.totalCad.toFixed(2)} CAD`);
-    showToast('success', 'Invoice Generated', `${newInv.invoiceNumber} created.`);
+    const invoiceNumber = 'INV-' + locPrefix + '-' + new Date().getFullYear() + '-' + Date.now().toString().slice(-6);
+    const newInv = organisationId
+      ? await persistInvoice(organisationId, invData, invoiceNumber)
+      : { ...invData, id: 'inv-' + Date.now(), invoiceNumber };
+    setInvoices(prev => [newInv, ...prev]);
+    addAuditLog('Invoice Generated', 'Billing', 'Generated ' + newInv.invoiceNumber + ' for $' + newInv.totalCad.toFixed(2) + ' CAD');
+    showToast('success', 'Invoice Generated', newInv.invoiceNumber + ' created.');
     return newInv;
   };
 
-  const recordPayment = (
-    invoiceId: string,
-    paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>
-  ) => {
-    const receiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newPayment: PaymentTransaction = {
-      ...paymentData,
-      id: `pay-${Date.now()}`,
-      receiptNumber,
-    };
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id === invoiceId) {
-          const updatedPaid = inv.amountPaidCad + paymentData.amountCad;
-          const updatedBalance = Math.max(0, inv.totalCad - updatedPaid);
-          const newStatus = updatedBalance <= 0 ? 'Paid' : 'Partial';
-          return {
-            ...inv,
-            amountPaidCad: updatedPaid,
-            balanceCad: updatedBalance,
-            status: newStatus,
-            payments: [...inv.payments, newPayment],
-          };
-        }
-        return inv;
-      })
-    );
-
-    addAuditLog('Payment Recorded', 'Billing', `Recorded $${paymentData.amountCad.toFixed(2)} CAD via ${paymentData.method} (Receipt ${receiptNumber})`);
-    showToast('success', 'Payment Recorded', `Receipt #${receiptNumber} generated.`);
+  const recordPayment = async (invoiceId: string, paymentData: Omit<PaymentTransaction, 'id' | 'receiptNumber'>): Promise<void> => {
+    const invoice = invoices.find(item => item.id === invoiceId);
+    if (!invoice) throw new Error('Invoice not found.');
+    const newPayment = organisationId
+      ? await recordClinicInvoicePayment(organisationId, invoiceId, paymentData)
+      : { ...paymentData, id: 'pay-' + Date.now(), receiptNumber: 'REC-' + Date.now().toString().slice(-6) };
+    setInvoices(prev => prev.map(inv => {
+      if (inv.id !== invoiceId) return inv;
+      const paid = inv.amountPaidCad + paymentData.amountCad;
+      const balance = Math.max(0, inv.totalCad - paid);
+      return { ...inv, amountPaidCad: paid, balanceCad: balance, status: balance <= 0 ? 'Paid' : 'Partial', payments: [...inv.payments, newPayment] };
+    }));
+    addAuditLog('Payment Recorded', 'Billing', 'Recorded $' + paymentData.amountCad.toFixed(2) + ' CAD via ' + paymentData.method + ' (Receipt ' + newPayment.receiptNumber + ')');
+    showToast('success', 'Payment Recorded', 'Receipt #' + newPayment.receiptNumber + ' generated.');
   };
 
   const sendMessage = (conversationId: string, content: string, channel: string) => {
