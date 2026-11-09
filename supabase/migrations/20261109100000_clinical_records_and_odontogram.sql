@@ -2,6 +2,7 @@
 create extension if not exists pgcrypto;
 
 alter table public.clinical_notes
+  add column if not exists location_id uuid references public.locations(id),
   add column if not exists practitioner_id uuid references auth.users(id),
   add column if not exists practitioner_name text,
   add column if not exists subjective_notes text,
@@ -57,14 +58,18 @@ begin
     select 1 from public.patients p
     where p.id = p_patient_id and p.organisation_id = p_organisation_id
   ) then raise exception 'Patient does not belong to this clinic.'; end if;
+  if p_location_id is not null and not exists (
+    select 1 from public.locations l
+    where l.id = p_location_id and l.organisation_id = p_organisation_id
+  ) then raise exception 'Location does not belong to this clinic.'; end if;
 
   insert into public.clinical_notes (
-    organisation_id, patient_id, appointment_id, note_type, chief_complaint,
+    organisation_id, patient_id, location_id, appointment_id, note_type, chief_complaint,
     examination_notes, diagnosis_notes, treatment_notes, practitioner_id,
     practitioner_name, subjective_notes, objective_findings,
     assessment_diagnoses, treatment_provided, recorded_by
   ) values (
-    p_organisation_id, p_patient_id, p_appointment_id, 'consultation', p_chief_complaint,
+    p_organisation_id, p_patient_id, p_location_id, p_appointment_id, 'consultation', p_chief_complaint,
     concat_ws(E'\n', nullif(p_subjective_notes,''), nullif(p_objective_findings,'')),
     array_to_string(coalesce(p_assessment_diagnoses,'{}'::text[]), E'\n'),
     p_treatment_provided, auth.uid(), nullif(p_practitioner_name,''),
