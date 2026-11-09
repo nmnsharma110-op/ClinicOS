@@ -1,4 +1,4 @@
-import { Patient } from '../types';
+import { Patient, ClinicalRecord, ToothRecord, ToothConditionType } from '../types';
 import { getSupabaseClient } from './supabase';
 
 type DbPatient = Record<string, any>;
