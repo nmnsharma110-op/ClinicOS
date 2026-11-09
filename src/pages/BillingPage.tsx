@@ -65,11 +65,12 @@ export const BillingPage: React.FC = () => {
   const totalCollected = displayedInvoices.reduce((acc, inv) => acc + inv.amountPaidCad, 0);
   const totalOutstanding = displayedInvoices.reduce((acc, inv) => acc + inv.balanceCad, 0);
 
-  const handleRecordPaymentSubmit = (e: React.FormEvent) => {
+  const handleRecordPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeInvoice) return;
 
-    recordPayment(activeInvoice.id, {
+    try {
+    await recordPayment(activeInvoice.id, {
       date: new Date().toISOString().split('T')[0],
       amountCad: Number(paymentAmount),
       method: paymentMethod,
@@ -79,15 +80,17 @@ export const BillingPage: React.FC = () => {
 
     setIsRecordPaymentOpen(false);
     setPaymentNotes('');
+    } catch (error) { showToast('error', 'Could not record payment', error instanceof Error ? error.message : 'Please try again.'); }
   };
 
-  const handleCreateInvoiceSubmit = (e: React.FormEvent) => {
+  const handleCreateInvoiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const pat = patients.find((p) => p.id === invPatientId);
     if (!pat) return;
 
     const locId = pat.assignedLocationId || 'loc-toronto';
-    createInvoice({
+    try {
+    await createInvoice({
       patientId: pat.id,
       patientName: `${pat.firstName} ${pat.lastName}`,
       locationId: locId,
@@ -115,6 +118,7 @@ export const BillingPage: React.FC = () => {
     });
 
     setIsNewInvoiceOpen(false);
+    } catch (error) { showToast('error', 'Could not create invoice', error instanceof Error ? error.message : 'Please try again.'); }
   };
 
   const handlePrintReceipt = () => {
