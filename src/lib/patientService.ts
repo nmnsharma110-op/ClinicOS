@@ -1,5 +1,6 @@
 import { Patient, ClinicalRecord, ToothRecord, ToothConditionType } from '../types';
 import { getSupabaseClient } from './supabase';
+import { fdiToUniversal, isValidFdiTooth } from './dentalNotation';
 
 type DbPatient = Record<string, any>;
 
@@ -435,26 +436,6 @@ export const updateClinicAppointmentStatus = async (organisationId: string, appo
 };
 
 
-const fdiToUniversal = (fdi: number): string => {
-  const adult: Record<number, number> = {
-    18:1,17:2,16:3,15:4,14:5,13:6,12:7,11:8,21:9,22:10,23:11,24:12,25:13,26:14,27:15,28:16,
-    38:17,37:18,36:19,35:20,34:21,33:22,32:23,31:24,41:25,42:26,43:27,44:28,45:29,46:30,47:31,48:32,
-  };
-  const primary: Record<number, string> = {
-    55:'A',54:'B',53:'C',52:'D',51:'E',61:'F',62:'G',63:'H',64:'I',65:'J',
-    75:'K',74:'L',73:'M',72:'N',71:'O',81:'P',82:'Q',83:'R',84:'S',85:'T',
-  };
-  return String(adult[fdi] || primary[fdi] || fdi);
-};
-
-const universalToFdi = (tooth: number): number => {
-  const map: Record<number, number> = {
-    1:18,2:17,3:16,4:15,5:14,6:13,7:12,8:11,9:21,10:22,11:23,12:24,13:25,14:26,15:27,16:28,
-    17:38,18:37,19:36,20:35,21:34,22:33,23:32,24:31,25:41,26:42,27:43,28:44,29:45,30:46,31:47,32:48,
-  };
-  return map[tooth] || tooth;
-};
-
 const conditionToFinding: Record<string, string> = {
   healthy: 'healthy', decay: 'cavity', restoration: 'filling', crown: 'crown',
   root_canal: 'root_canal', missing: 'missing', implant: 'implant', impacted: 'other',
@@ -529,12 +510,15 @@ export const listClinicToothRecords = async (organisationId: string): Promise<Re
     .eq('organisation_id', organisationId).order('recorded_at', { ascending: true });
   if (error) throw error;
   const latest = new Map<string, any>();
-  (data || []).forEach((row: any) => latest.set(`${row.patient_id}:${universalToFdi(Number(row.tooth_number))}`, row));
+  (data || []).forEach((row: any) => {
+    const fdiTooth = Number(row.tooth_number);
+    if (isValidFdiTooth(fdiTooth)) latest.set(`${row.patient_id}:${fdiTooth}`, row);
+  });
   const result: Record<string, ToothRecord[]> = {};
   latest.forEach((row: any) => {
     let detail: any = {};
     try { detail = row.description ? JSON.parse(row.description) : {}; } catch { detail = { notes: row.description || '' }; }
-    const tooth = universalToFdi(Number(row.tooth_number));
+    const tooth = Number(row.tooth_number);
     const condition = detail.condition || ({ cavity:'decay', filling:'restoration' } as Record<string,string>)[row.finding_type] || row.finding_type;
     const record: ToothRecord = {
       toothNumberFdi: tooth, toothNumberUniversal: fdiToUniversal(tooth),
