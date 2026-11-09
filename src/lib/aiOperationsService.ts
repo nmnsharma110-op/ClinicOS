@@ -80,3 +80,52 @@ export const recordClinicAITestRun = async (
   if (error) throw error;
   return data as string;
 };
+
+export interface ClinicAIProposal {
+  id: string;
+  agent_code: string;
+  requested_task: string;
+  proposal: {
+    title?: string;
+    summary?: string;
+    steps?: string[];
+    risks?: string[];
+    requires_human_review?: boolean;
+    blocked?: boolean;
+    blocked_reason?: string;
+  };
+  status: 'pending_review' | 'approved' | 'rejected' | 'expired';
+  model: string;
+  created_at: string;
+}
+
+export const requestClinicAIProposal = async (organisationId: string, agentCode: string, task: string): Promise<ClinicAIProposal> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.functions.invoke('clinic-ai-proposal', {
+    body: { organisation_id: organisationId, agent_code: agentCode, task },
+  });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  if (!data?.proposal) throw new Error('The AI service returned no saved proposal.');
+  return data.proposal as ClinicAIProposal;
+};
+
+export const listClinicAIProposals = async (organisationId: string): Promise<ClinicAIProposal[]> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.from('clinic_ai_agent_proposals')
+    .select('id,agent_code,requested_task,proposal,status,model,created_at')
+    .eq('organisation_id', organisationId).order('created_at', { ascending: false }).limit(25);
+  if (error) throw error;
+  return (data || []) as ClinicAIProposal[];
+};
+
+export const reviewClinicAIProposal = async (organisationId: string, proposalId: string, decision: 'approved' | 'rejected') => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { error } = await supabase.rpc('review_clinic_ai_proposal', {
+    p_organisation_id: organisationId, p_proposal_id: proposalId, p_decision: decision,
+  });
+  if (error) throw error;
+};
