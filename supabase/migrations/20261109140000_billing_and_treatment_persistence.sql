@@ -51,7 +51,7 @@ BEGIN
   RETURNING * INTO v_plan;
   FOR v_item IN SELECT value FROM jsonb_array_elements(COALESCE(p_items,'[]'::jsonb)) LOOP
     INSERT INTO public.treatment_plan_items(organisation_id,treatment_plan_id,tooth_number,tooth_label,procedure_name,description,quantity,unit_price,status,procedure_code,surfaces,estimated_insurance,patient_estimate,phase,assigned_practitioner_id)
-    VALUES(p_organisation_id,v_plan.id,NULLIF(v_item->>'tooth','')::integer,v_item->>'tooth',COALESCE(v_item->>'description','Procedure'),v_item->>'description',
+    VALUES(p_organisation_id,v_plan.id,NULL,v_item->>'tooth',COALESCE(v_item->>'description','Procedure'),v_item->>'description',
       1,COALESCE((v_item->>'feeCad')::numeric,0),
       CASE COALESCE(v_item->>'status','Pending') WHEN 'Completed' THEN 'completed' WHEN 'Declined' THEN 'cancelled' ELSE 'proposed' END,
       v_item->>'code',v_item->>'surfaces',COALESCE((v_item->>'estimatedInsuranceCad')::numeric,0),COALESCE((v_item->>'patientCad')::numeric,0),
@@ -85,7 +85,7 @@ BEGIN
   IF NOT public.is_org_clinical_user(p_organisation_id) THEN RAISE EXCEPTION 'Clinical access required'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.treatment_plans WHERE id=p_plan_id AND organisation_id=p_organisation_id) THEN RAISE EXCEPTION 'Treatment plan not found in this clinic'; END IF;
   INSERT INTO public.treatment_plan_items(organisation_id,treatment_plan_id,tooth_number,tooth_label,procedure_name,description,quantity,unit_price,status,procedure_code,surfaces,estimated_insurance,patient_estimate,phase,assigned_practitioner_id)
-  VALUES(p_organisation_id,p_plan_id,NULLIF(p_item->>'tooth','')::integer,p_item->>'tooth',COALESCE(p_item->>'description','Procedure'),p_item->>'description',1,
+  VALUES(p_organisation_id,p_plan_id,NULL,p_item->>'tooth',COALESCE(p_item->>'description','Procedure'),p_item->>'description',1,
     COALESCE((p_item->>'feeCad')::numeric,0),CASE COALESCE(p_item->>'status','Pending') WHEN 'Completed' THEN 'completed' WHEN 'Declined' THEN 'cancelled' ELSE 'proposed' END,
     p_item->>'code',p_item->>'surfaces',COALESCE((p_item->>'estimatedInsuranceCad')::numeric,0),COALESCE((p_item->>'patientCad')::numeric,0),
     COALESCE((p_item->>'phase')::integer,1),NULLIF(p_item->>'assignedPractitionerId','')::uuid)
