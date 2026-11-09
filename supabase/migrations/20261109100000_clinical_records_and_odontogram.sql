@@ -93,7 +93,7 @@ begin
   if not exists (
     select 1 from public.organisation_members m
     where m.organisation_id = target.organisation_id
-      and m.user_id = auth.uid() and m.role in ('owner','admin','dentist')
+      and m.user_id = auth.uid() and m.role = 'dentist'
   ) then raise exception 'Only an authorised dentist or clinic administrator can sign this note.'; end if;
   select coalesce(p.full_name, p.email, 'Authorised clinician') into signer
   from public.profiles p where p.id = auth.uid();
