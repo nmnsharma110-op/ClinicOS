@@ -38,8 +38,8 @@ begin
     treatment_provided, recorded_by
   ) values (
     p_organisation_id, p_patient_id, p_location_id, p_appointment_id, 'consultation', p_chief_complaint,
-    concat_ws(E'\\n', nullif(p_subjective_notes,''), nullif(p_objective_findings,'')),
-    array_to_string(coalesce(p_assessment_diagnoses,'{}'::text[]), E'\\n'),
+    concat_ws(E'\n', nullif(p_subjective_notes,''), nullif(p_objective_findings,'')),
+    array_to_string(coalesce(p_assessment_diagnoses,'{}'::text[]), E'\n'),
     p_treatment_provided, auth.uid(), nullif(p_practitioner_name,''), p_subjective_notes,
     p_objective_findings, coalesce(p_assessment_diagnoses,'{}'::text[]), p_treatment_provided, auth.uid()
   ) returning * into created_note;
