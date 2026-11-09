@@ -120,6 +120,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           },
         });
         if (error) throw error;
+        // Supabase deliberately returns a masked signup response for an email that already
+        // belongs to an account when email confirmations are enabled. An empty identities
+        // array is the supported signal for this case.
+        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setPendingConfirmation(false);
+          setMessage('An account with this email already exists. Please sign in instead, or use Forgot password if you cannot remember your password.');
+          return;
+        }
         if (!data.session) {
           setPendingConfirmation(true);
           setMessage('Check your email to confirm your account. Then return here and sign in.');
@@ -239,7 +247,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {mode === 'signup' && <label className="block text-sm font-medium text-slate-700">Full name<input required className={inputClass + " mt-1"} value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Your name" /></label>}
           <label className="block text-sm font-medium text-slate-700">Work email<input required type="email" className={inputClass + " mt-1"} value={email} onChange={e => setEmail(e.target.value)} placeholder="you@clinic.com" /></label>
           <label className="block text-sm font-medium text-slate-700">Password<input required type="password" minLength={8} className={inputClass + " mt-1"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
-          {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{message}</p>}
+          {message && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+            <p>{message}</p>
+            {mode === 'signup' && /already exists/i.test(message) && (
+              <button type="button" onClick={() => { setMode('signin'); setMessage(''); setPendingConfirmation(false); }} className="mt-2 font-semibold text-indigo-700 underline">
+                Go to sign in
+              </button>
+            )}
+          </div>}
           {pendingConfirmation && (
             <button type="button" onClick={() => void resendConfirmation()} disabled={busy || !email.trim()} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
               {busy ? 'Sending…' : 'Resend confirmation email'}
