@@ -6,7 +6,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { listClinicTreatmentPlans, createClinicTreatmentPlan as persistTreatmentPlan, updateClinicTreatmentPlanStatus, addClinicTreatmentPlanItem, listClinicInvoices, createClinicInvoice as persistInvoice, recordClinicInvoicePayment } from '../lib/billingService';
-import { listClinicConversations, sendClinicMessage, setClinicConversationTakeover } from '../lib/communicationsService';
+import { listClinicConversations, sendClinicMessage, setClinicConversationTakeover, createClinicConversation } from '../lib/communicationsService';
 import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus, listClinicClinicalRecords, createClinicClinicalRecord, signClinicClinicalRecord, listClinicToothRecords, saveClinicToothRecord } from '../lib/patientService';
 import {
   ClinicLocation,
@@ -132,6 +132,7 @@ interface ClinicContextType {
 
   // Communications
   conversations: Conversation[];
+  createConversation: (patientId: string, channel: string) => Promise<string>;
   sendMessage: (conversationId: string, content: string, channel: string) => Promise<void>;
   toggleHumanTakeover: (conversationId: string) => Promise<void>;
 
@@ -646,6 +647,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
     addAuditLog('Payment Recorded', 'Billing', 'Recorded $' + paymentData.amountCad.toFixed(2) + ' CAD via ' + paymentData.method + ' (Receipt ' + newPayment.receiptNumber + ')');
     showToast('success', 'Payment Recorded', 'Receipt #' + newPayment.receiptNumber + ' generated.');
+  };
+
+  const createConversation = async (patientId: string, channel: string): Promise<string> => {
+    if (!organisationId) throw new Error('Create conversations from a connected clinic workspace.');
+    const conversationId = await createClinicConversation(organisationId, patientId, channel);
+    const refreshed = await listClinicConversations(organisationId);
+    setConversations(refreshed);
+    return conversationId;
   };
 
   const sendMessage = async (conversationId: string, content: string, channel: string) => {
