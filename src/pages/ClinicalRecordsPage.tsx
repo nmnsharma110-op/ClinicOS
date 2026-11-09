@@ -28,7 +28,6 @@ export const ClinicalRecordsPage: React.FC = () => {
     addClinicalRecord,
     signClinicalRecord,
     currentStaff,
-    organisationId,
     selectedLocationId,
     locations,
     showToast,
