@@ -24,9 +24,11 @@ export const ClinicalRecordsPage: React.FC = () => {
   const {
     patients,
     clinicalRecords,
+    clinicalRecordsLoading,
     addClinicalRecord,
     signClinicalRecord,
     currentStaff,
+    organisationId,
     selectedLocationId,
     locations,
     showToast,
@@ -34,6 +36,8 @@ export const ClinicalRecordsPage: React.FC = () => {
 
   const [selectedPatientId, setSelectedPatientId] = useState(patients[0]?.id || 'pat-1');
   const [isDraftingNewNote, setIsDraftingNewNote] = useState(false);
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [signingRecordId, setSigningRecordId] = useState<string | null>(null);
 
   // New Note Form State
   const [chiefComplaint, setChiefComplaint] = useState('');
@@ -45,26 +49,41 @@ export const ClinicalRecordsPage: React.FC = () => {
   const activePatient = patients.find((p) => p.id === selectedPatientId) || patients[0];
   const patientRecords = clinicalRecords.filter((cr) => cr.patientId === activePatient?.id);
 
-  const handleSaveDraft = (e: React.FormEvent) => {
+  const handleSignNote = async (recordId: string) => {
+    setSigningRecordId(recordId);
+    try { await signClinicalRecord(recordId, currentStaff.name); }
+    catch (error) { showToast('error', 'Clinical note was not signed', error instanceof Error ? error.message : 'Check dentist permissions and try again.'); }
+    finally { setSigningRecordId(null); }
+  };
+
+  const handleSaveDraft = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chiefComplaint || !objectiveFindings) return;
 
-    addClinicalRecord({
-      patientId: activePatient.id,
-      locationId: activePatient.assignedLocationId,
-      practitionerId: currentStaff.id,
-      practitionerName: currentStaff.name,
-      date: new Date().toISOString().split('T')[0],
-      chiefComplaint,
-      subjectiveNotes,
-      objectiveFindings,
-      assessmentDiagnoses: diagnosesText
-        ? diagnosesText.split('\n').map((d) => d.trim()).filter(Boolean)
-        : ['Dental clinical examination completed'],
-      treatmentProvided,
-    });
-
-    setIsDraftingNewNote(false);
+    if (!activePatient) return;
+    setIsSavingNote(true);
+    try {
+      await addClinicalRecord({
+        patientId: activePatient.id,
+        locationId: activePatient.assignedLocationId,
+        practitionerId: currentStaff.id,
+        practitionerName: currentStaff.name,
+        date: new Date().toISOString().split('T')[0],
+        chiefComplaint,
+        subjectiveNotes,
+        objectiveFindings,
+        assessmentDiagnoses: diagnosesText
+          ? diagnosesText.split('\n').map((d) => d.trim()).filter(Boolean)
+          : ['Dental clinical examination completed'],
+        treatmentProvided,
+      });
+      setIsDraftingNewNote(false);
+    } catch (error) {
+      showToast('error', 'Clinical note was not saved', error instanceof Error ? error.message : 'Check your clinic access and try again.');
+      return;
+    } finally {
+      setIsSavingNote(false);
+    }
     setChiefComplaint('');
     setSubjectiveNotes('');
     setObjectiveFindings('');
@@ -119,7 +138,7 @@ export const ClinicalRecordsPage: React.FC = () => {
       </div>
 
       {/* Interactive Odontogram Component */}
-      <Odontogram patientId={activePatient.id} />
+      {activePatient ? <Odontogram patientId={activePatient.id} /> : <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-500">Select or register a patient to open the clinical chart.</div>}
 
       {/* Clinical Notes & Diagnostic Section */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
@@ -219,9 +238,10 @@ export const ClinicalRecordsPage: React.FC = () => {
               </button>
               <button
                 type="submit"
+                disabled={isSavingNote}
                 className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold"
               >
-                Save as Draft
+                {isSavingNote ? 'Saving…' : 'Save as Draft'}
               </button>
             </div>
           </form>
@@ -229,7 +249,7 @@ export const ClinicalRecordsPage: React.FC = () => {
 
         {/* Existing Notes Feed */}
         <div className="space-y-4">
-          {patientRecords.length === 0 ? (
+          {clinicalRecordsLoading ? <p className="text-slate-500 py-6 text-center text-xs">Loading clinical records…</p> : patientRecords.length === 0 ? (
             <p className="text-slate-500 py-6 text-center text-xs">
               No clinical notes charted for this patient yet. Click &quot;Draft New Clinical Note&quot; to begin.
             </p>
@@ -254,7 +274,8 @@ export const ClinicalRecordsPage: React.FC = () => {
                       </div>
                     ) : (
                       <button
-                        onClick={() => signClinicalRecord(cr.id, currentStaff.name)}
+                        onClick={() => handleSignNote(cr.id)}
+                        disabled={signingRecordId === cr.id}
                         className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-semibold text-[11px] shadow-xs flex items-center gap-1"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
