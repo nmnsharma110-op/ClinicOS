@@ -6,6 +6,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { listClinicTreatmentPlans, createClinicTreatmentPlan as persistTreatmentPlan, updateClinicTreatmentPlanStatus, addClinicTreatmentPlanItem, listClinicInvoices, createClinicInvoice as persistInvoice, recordClinicInvoicePayment } from '../lib/billingService';
+import { listClinicConversations, sendClinicMessage, setClinicConversationTakeover } from '../lib/communicationsService';
 import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus, listClinicClinicalRecords, createClinicClinicalRecord, signClinicClinicalRecord, listClinicToothRecords, saveClinicToothRecord } from '../lib/patientService';
 import {
   ClinicLocation,
@@ -131,8 +132,8 @@ interface ClinicContextType {
 
   // Communications
   conversations: Conversation[];
-  sendMessage: (conversationId: string, content: string, channel: string) => void;
-  toggleHumanTakeover: (conversationId: string) => void;
+  sendMessage: (conversationId: string, content: string, channel: string) => Promise<void>;
+  toggleHumanTakeover: (conversationId: string) => Promise<void>;
 
   // AI Workforce Agents
   agents: AIAgent[];
@@ -225,6 +226,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Communications
   const [conversations, setConversations] = useState<Conversation[]>(() => {
+    if (organisationId) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_convs`);
     return saved ? JSON.parse(saved) : SEED_CONVERSATIONS;
   });
@@ -316,6 +318,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     let active = true;
+    if (!organisationId) return;
+    setConversations([]);
+    listClinicConversations(organisationId)
+      .then(rows => { if (active) setConversations(rows); })
+      .catch(error => {
+        if (active) showToast('error', 'Communications inbox could not be loaded', error instanceof Error ? error.message : 'Check the communications migration and clinic permissions.');
+      });
+    return () => { active = false; };
+  }, [organisationId]);
+
+  useEffect(() => {
+    let active = true;
     if (!organisationId) { setPatientsLoading(false); return; }
     setPatients([]);
     setPatientsLoading(true);
@@ -356,8 +370,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [invoices, organisationId]);
 
   useEffect(() => {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_convs`, JSON.stringify(conversations));
-  }, [conversations]);
+    if (!organisationId) localStorage.setItem(`${LOCAL_STORAGE_KEY}_convs`, JSON.stringify(conversations));
+  }, [conversations, organisationId]);
 
   useEffect(() => {
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_agents`, JSON.stringify(agents));
@@ -634,48 +648,43 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('success', 'Payment Recorded', 'Receipt #' + newPayment.receiptNumber + ' generated.');
   };
 
-  const sendMessage = (conversationId: string, content: string, channel: string) => {
-    const newMessage: MessageItem = {
-      id: `msg-${Date.now()}`,
-      conversationId,
-      patientId: 'pat-1', // default or resolved
-      sender: 'clinic',
-      senderName: currentStaff.name,
-      timestamp: new Date().toISOString(),
-      channel: channel as any,
-      deliveryStatus: 'sent',
-      content,
-    };
-
-    setConversations((prev) =>
-      prev.map((conv) => {
-        if (conv.id === conversationId) {
-          return {
-            ...conv,
-            lastMessage: content,
-            lastMessageTime: 'Just now',
-            messages: [...conv.messages, newMessage],
-          };
-        }
-        return conv;
-      })
-    );
-
-    addAuditLog('Message Dispatched', 'Patient CRM', `Sent message via ${channel} in conversation ${conversationId}`);
-    showToast('info', 'Message Sent', `Delivered via ${channel.toUpperCase()}`);
+  const sendMessage = async (conversationId: string, content: string, channel: string) => {
+    const conversation = conversations.find(conv => conv.id === conversationId);
+    if (!conversation || !content.trim()) return;
+    if (organisationId) {
+      await sendClinicMessage(organisationId, conversationId, content.trim(), channel, currentStaff?.name || 'Clinic team');
+      const refreshed = await listClinicConversations(organisationId);
+      setConversations(refreshed);
+    } else {
+      const newMessage: MessageItem = {
+        id: `msg-${Date.now()}`, conversationId, patientId: conversation.patientId,
+        sender: 'clinic', senderName: currentStaff?.name || 'Clinic team',
+        timestamp: new Date().toISOString(), channel: channel as any,
+        deliveryStatus: 'sent', content: content.trim(),
+      };
+      setConversations(prev => prev.map(conv => conv.id === conversationId ? {
+        ...conv, lastMessage: content.trim(), lastMessageTime: 'Just now',
+        messages: [...conv.messages, newMessage],
+      } : conv));
+    }
+    addAuditLog('Message Logged', 'Patient CRM', `Saved an internal ${channel.toUpperCase()} channel message in conversation ${conversationId}. External delivery is not configured.`);
+    showToast('success', 'Message Saved', 'Stored in the ClinicOS inbox. No external SMS, WhatsApp, or email was sent.');
   };
 
-  const toggleHumanTakeover = (conversationId: string) => {
-    setConversations((prev) =>
-      prev.map((conv) => {
-        if (conv.id === conversationId) {
-          const nextVal = !conv.humanTakeoverActive;
-          showToast('info', nextVal ? 'Human Takeover Activated' : 'AI Routing Restored', nextVal ? 'Automated responses paused for this conversation.' : 'AI Workforce will assist with replies.');
-          return { ...conv, humanTakeoverActive: nextVal };
-        }
-        return conv;
-      })
-    );
+  const toggleHumanTakeover = async (conversationId: string) => {
+    const conversation = conversations.find(conv => conv.id === conversationId);
+    if (!conversation) return;
+    const nextVal = !conversation.humanTakeoverActive;
+    try {
+      if (organisationId) {
+        await setClinicConversationTakeover(organisationId, conversationId, nextVal);
+      }
+      setConversations(prev => prev.map(conv => conv.id === conversationId ? { ...conv, humanTakeoverActive: nextVal } : conv));
+      showToast('success', nextVal ? 'Human Takeover Activated' : 'AI Routing Restored',
+        nextVal ? 'Automated responses are marked as paused for this conversation.' : 'AI routing is marked as restored. No live AI agent is connected yet.');
+    } catch (error) {
+      showToast('error', 'Could not update conversation routing', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   const approveAgentAction = (agentId: string, approvalId: string) => {
