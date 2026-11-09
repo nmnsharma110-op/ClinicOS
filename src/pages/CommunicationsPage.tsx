@@ -32,6 +32,7 @@ export const CommunicationsPage: React.FC = () => {
     setSelectedPatientId,
     setPatientProfileTab,
     setActivePage,
+    showToast,
   } = useClinic();
 
   const [activeConvId, setActiveConvId] = useState(conversations[0]?.id || 'conv-1');
@@ -51,12 +52,15 @@ export const CommunicationsPage: React.FC = () => {
     return matchesChannel && matchesSearch;
   });
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftReply.trim() || !activeConversation) return;
-
-    sendMessage(activeConversation.id, draftReply.trim(), activeConversation.channel);
-    setDraftReply('');
+    try {
+      await sendMessage(activeConversation.id, draftReply.trim(), activeConversation.channel);
+      setDraftReply('');
+    } catch (error) {
+      showToast('error', 'Message could not be saved', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   const getChannelBadge = (ch: CommunicationChannel) => {
