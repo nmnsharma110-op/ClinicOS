@@ -101,7 +101,7 @@ export const createClinicPatient = async (
   const { data, error } = await supabase.rpc('create_patient_record', {
     p_patient: {
       organisation_id: organisationId,
-      location_id: null,
+      location_id: patient.assignedLocationId || null,
       first_name: patient.firstName.trim(),
       last_name: patient.lastName.trim(),
       date_of_birth: patient.dateOfBirth || null,
