@@ -235,12 +235,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // AI Workforce
   const [agents, setAgents] = useState<AIAgent[]>(() => {
+    if (organisationId) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_agents`);
     return saved ? JSON.parse(saved) : SEED_AGENTS;
   });
 
   // Automations
   const [workflows, setWorkflows] = useState<WorkflowAutomation[]>(() => {
+    if (organisationId) return [];
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_workflows`);
     return saved ? JSON.parse(saved) : SEED_WORKFLOWS;
   });
