@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus, listClinicClinicalRecords, createClinicClinicalRecord, signClinicClinicalRecord, listClinicToothRecords, saveClinicToothRecord } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -110,10 +110,12 @@ interface ClinicContextType {
     surfaces: ToothSurface[],
     material?: string,
     notes?: string
-  ) => void;
+  ) => Promise<void>;
+  toothRecordsLoading: boolean;
   clinicalRecords: ClinicalRecord[];
-  addClinicalRecord: (record: Omit<ClinicalRecord, 'id' | 'isSigned'>) => ClinicalRecord;
-  signClinicalRecord: (recordId: string, doctorName: string) => void;
+  clinicalRecordsLoading: boolean;
+  addClinicalRecord: (record: Omit<ClinicalRecord, 'id' | 'isSigned'>) => Promise<ClinicalRecord>;
+  signClinicalRecord: (recordId: string, doctorName: string) => Promise<void>;
 
   // Treatment Plans
   treatmentPlans: TreatmentPlan[];
@@ -198,11 +200,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return saved ? JSON.parse(saved) : INITIAL_TOOTH_RECORDS;
   });
   const [toothSystem, setToothSystem] = useState<'fdi' | 'universal'>('fdi');
+  const [toothRecordsLoading, setToothRecordsLoading] = useState(Boolean(organisationId));
 
   const [clinicalRecords, setClinicalRecords] = useState<ClinicalRecord[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_clinical`);
     return saved ? JSON.parse(saved) : SEED_CLINICAL_RECORDS;
   });
+  const [clinicalRecordsLoading, setClinicalRecordsLoading] = useState(Boolean(organisationId));
 
   // Treatment Plans
   const [treatmentPlans, setTreatmentPlans] = useState<TreatmentPlan[]>(() => {
@@ -265,6 +269,28 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }).catch(error => {
       if (active) showToast('error', 'Scheduling data could not be loaded', error instanceof Error ? error.message : 'Check clinic permissions.');
     });
+    return () => { active = false; };
+  }, [organisationId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!organisationId) { setClinicalRecordsLoading(false); setToothRecordsLoading(false); return; }
+    setClinicalRecords([]);
+    setClinicalRecordsLoading(true);
+    setToothRecords({});
+    setToothRecordsLoading(true);
+    Promise.all([listClinicClinicalRecords(organisationId), listClinicToothRecords(organisationId)])
+      .then(([notes, teeth]) => {
+        if (!active) return;
+        setClinicalRecords(notes);
+        setToothRecords(teeth);
+      })
+      .catch(error => {
+        if (active) showToast('error', 'Clinical records could not be loaded', error instanceof Error ? error.message : 'Check clinical permissions and database migration.');
+      })
+      .finally(() => {
+        if (active) { setClinicalRecordsLoading(false); setToothRecordsLoading(false); }
+      });
     return () => { active = false; };
   }, [organisationId]);
 
@@ -471,7 +497,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('warning', 'Appointment Cancelled', 'Slot freed in calendar.');
   };
 
-  const updateToothCondition = (
+  const updateToothCondition = async (
     patientId: string,
     toothFdi: number,
     condition: ToothConditionType,
@@ -479,68 +505,51 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     material?: string,
     notes?: string
   ) => {
-    setToothRecords((prev) => {
+    const isPrimary = toothFdi >= 51 && toothFdi <= 85;
+    const updatedRecord: ToothRecord = {
+      toothNumberFdi: toothFdi,
+      toothNumberUniversal: toothFdi.toString(),
+      isPrimary,
+      quadrant: Math.floor(toothFdi / 10) as any,
+      condition, surfaces, material, notes, lastUpdated: new Date().toISOString(),
+    };
+    if (organisationId) await saveClinicToothRecord(organisationId, patientId, updatedRecord);
+    setToothRecords(prev => {
       const patientTeeth = prev[patientId] ? [...prev[patientId]] : [];
-      const index = patientTeeth.findIndex((t) => t.toothNumberFdi === toothFdi);
-      const isPrimary = toothFdi >= 51 && toothFdi <= 85;
-
-      const updatedRecord: ToothRecord = {
-        toothNumberFdi: toothFdi,
-        toothNumberUniversal: toothFdi.toString(), // or mapped universal
-        isPrimary,
-        quadrant: Math.floor(toothFdi / 10) as any,
-        condition,
-        surfaces,
-        material,
-        notes,
-        lastUpdated: new Date().toISOString(),
-      };
-
-      if (index >= 0) {
-        patientTeeth[index] = { ...patientTeeth[index], ...updatedRecord };
-      } else {
-        patientTeeth.push(updatedRecord);
-      }
-
+      const index = patientTeeth.findIndex(tooth => tooth.toothNumberFdi === toothFdi);
+      if (index >= 0) patientTeeth[index] = updatedRecord;
+      else patientTeeth.push(updatedRecord);
       return { ...prev, [patientId]: patientTeeth };
     });
-
     addAuditLog('Odontogram Chart Updated', 'Clinical', `Updated tooth #${toothFdi} to ${condition} (${surfaces.join(', ') || 'whole tooth'})`);
     showToast('success', 'Dental Chart Updated', `Tooth #${toothFdi} marked as ${condition}`);
   };
 
-  const addClinicalRecord = (recordData: Omit<ClinicalRecord, 'id' | 'isSigned'>): ClinicalRecord => {
-    const newRecord: ClinicalRecord = {
-      ...recordData,
-      id: `cr-${Date.now()}`,
-      isSigned: false,
-    };
-    setClinicalRecords((prev) => [newRecord, ...prev]);
+  const addClinicalRecord = async (recordData: Omit<ClinicalRecord, 'id' | 'isSigned'>): Promise<ClinicalRecord> => {
+    const newRecord = organisationId
+      ? await createClinicClinicalRecord(organisationId, recordData)
+      : { ...recordData, id: `cr-${Date.now()}`, isSigned: false };
+    setClinicalRecords(prev => [newRecord, ...prev.filter(record => record.id !== newRecord.id)]);
     addAuditLog('Clinical Draft Created', 'Clinical', `Draft note added for patient ${newRecord.patientId}`);
-    showToast('info', 'Clinical Note Drafted', 'Saved as draft. Requires licensed dentist digital sign-off.');
+    showToast('info', 'Clinical Note Drafted', 'Saved as draft. Requires authorised dentist sign-off.');
     return newRecord;
   };
 
-  const signClinicalRecord = (recordId: string, doctorName: string) => {
+  const signClinicalRecord = async (recordId: string, doctorName: string) => {
+    if (organisationId) {
+      const signed = await signClinicClinicalRecord(recordId);
+      setClinicalRecords(prev => prev.map(record => record.id === recordId ? signed : record));
+      addAuditLog('Clinical Record Signed', 'Clinical', `Record ${recordId} signed by ${signed.signedBy || doctorName}`);
+      showToast('success', 'Record Digitally Signed', 'The signed clinical note is locked against edits.');
+      return;
+    }
     const timestamp = new Date().toISOString();
     const hash = `SHA256:${Math.random().toString(36).substring(2, 15)}${Math.random().toString(36).substring(2, 15)}`;
-
-    setClinicalRecords((prev) =>
-      prev.map((cr) =>
-        cr.id === recordId
-          ? {
-              ...cr,
-              isSigned: true,
-              signedBy: doctorName,
-              signedAt: timestamp,
-              digitalSignatureHash: hash,
-            }
-          : cr
-      )
-    );
-
+    setClinicalRecords(prev => prev.map(record => record.id === recordId
+      ? { ...record, isSigned: true, signedBy: doctorName, signedAt: timestamp, digitalSignatureHash: hash }
+      : record));
     addAuditLog('Clinical Record Signed', 'Clinical', `Record ${recordId} locked and signed by ${doctorName}`);
-    showToast('success', 'Record Digitally Signed', `Signed with immutable hash ${hash.substring(0, 16)}...`);
+    showToast('success', 'Record Digitally Signed', 'Record signed in demo mode.');
   };
 
   const createTreatmentPlan = (planData: Omit<TreatmentPlan, 'id' | 'createdAt'>): TreatmentPlan => {
@@ -847,10 +856,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateAppointment,
         cancelAppointment,
         toothRecords,
+        toothRecordsLoading,
         toothSystem,
         setToothSystem,
         updateToothCondition,
         clinicalRecords,
+        clinicalRecordsLoading,
         addClinicalRecord,
         signClinicalRecord,
         treatmentPlans,
