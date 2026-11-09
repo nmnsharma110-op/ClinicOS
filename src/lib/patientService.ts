@@ -330,6 +330,38 @@ export const createClinicAppointment = async (organisationId: string, appointmen
   return { ...appointment, id: data.id };
 };
 
+export const updateClinicAppointment = async (
+  organisationId: string,
+  appointment: Appointment
+): Promise<void> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: location, error: locationError } = await supabase.from('locations')
+    .select('timezone').eq('id', appointment.locationId).eq('organisation_id', organisationId).single();
+  if (locationError) throw locationError;
+  const timeZone = location.timezone || 'America/Toronto';
+  const startAt = clinicWallTimeToUtc(appointment.date, appointment.startTime, timeZone);
+  const endAt = clinicWallTimeToUtc(appointment.date, appointment.endTime, timeZone);
+  if (endAt <= startAt) throw new Error('Appointment end time must be after its start time.');
+  const { data, error } = await supabase.from('appointments').update({
+    location_id: appointment.locationId,
+    practitioner_id: appointment.practitionerId || null,
+    start_at: startAt.toISOString(),
+    end_at: endAt.toISOString(),
+    operatory: appointment.operatory || 'Unassigned',
+    service_description: appointment.serviceType,
+    procedure_code: appointment.procedureCode || null,
+    fee_cad: appointment.feeCad || 0,
+    duration_minutes: appointment.durationMinutes,
+    notes: appointment.notes || null,
+  }).eq('organisation_id', organisationId).eq('id', appointment.id).select('id').maybeSingle();
+  if (error) {
+    if (error.code === '23P01') throw new Error('This practitioner or operatory already has an overlapping appointment.');
+    throw error;
+  }
+  if (!data) throw new Error('Appointment not found in this clinic or permission denied.');
+};
+
 export const updateClinicAppointmentStatus = async (organisationId: string, appointmentId: string, status: AppointmentStatus): Promise<void> => {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
