@@ -6,10 +6,10 @@ const treatmentStatusToDb = (status: TreatmentStatus) => ({
   Approved: 'accepted', 'In progress': 'in_progress', Completed: 'completed', Declined: 'cancelled',
 }[status] || 'draft');
 
-const treatmentStatusFromDb = (status: string): TreatmentStatus => ({
-  draft: 'Draft', proposed: 'Presented', accepted: 'Approved', in_progress: 'In progress',
-  completed: 'Completed', cancelled: 'Declined',
-}[status] || 'Draft');
+const treatmentStatusFromDb = (status: string): TreatmentStatus => {
+  const labels: Record<string, TreatmentStatus> = { draft: 'Draft', proposed: 'Presented', accepted: 'Approved', in_progress: 'In progress', completed: 'Completed', cancelled: 'Declined' };
+  return labels[status] || 'Draft';
+};
 
 const invoiceStatusFromDb = (status: string, paid: number, total: number): Invoice['status'] =>
   total > 0 && paid >= total ? 'Paid' : paid > 0 ? 'Partial' : status === 'overdue' ? 'Overdue' : 'Pending';
@@ -89,7 +89,7 @@ export const listClinicInvoices = async (organisationId: string): Promise<Invoic
     ? await supabase.from('patients').select('id,first_name,last_name').eq('organisation_id', organisationId).in('id', patientIds)
     : { data: [], error: null } as any;
   if (patientError) throw patientError;
-  const patientNames = new Map((patients || []).map((p: any) => [p.id, `${p.first_name} ${p.last_name}`]));
+  const patientNames = new Map<string, string>((patients || []).map((p: any) => [p.id, `${p.first_name} ${p.last_name}`] as [string, string]));
   return (invoices || []).map((row: any) => {
     const items: InvoiceItem[] = (row.invoice_items || []).map((item: any) => ({
       id: item.id, procedureCode: item.procedure_code || '', description: item.description,
