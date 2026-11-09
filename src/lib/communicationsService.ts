@@ -64,3 +64,15 @@ export const setClinicConversationTakeover = async (
   });
   if (error) throw error;
 };
+
+export const createClinicConversation = async (
+  organisationId: string, patientId: string, channel: string,
+): Promise<string> => {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.rpc('create_patient_conversation', {
+    p_organisation_id: organisationId, p_patient_id: patientId, p_channel: channel,
+  });
+  if (error) throw error;
+  return data as string;
+};
