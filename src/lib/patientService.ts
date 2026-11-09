@@ -537,16 +537,13 @@ export const saveClinicToothRecord = async (
 ): Promise<void> => {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
-  const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) throw new Error('Please sign in again before updating the odontogram.');
-  const { data: patient, error: patientError } = await supabase.from('patients').select('id')
-    .eq('id', patientId).eq('organisation_id', organisationId).single();
-  if (patientError) throw patientError;
-  const { error } = await supabase.from('dental_chart_entries').insert({
-    organisation_id: organisationId, patient_id: patientId, tooth_number: record.toothNumberFdi,
-    surfaces: record.surfaces, finding_type: conditionToFinding[record.condition] || 'other',
-    description: JSON.stringify({ condition: record.condition, material: record.material || '', notes: record.notes || '' }),
-    recorded_by: userData.user.id,
+  const { error } = await supabase.rpc('save_dental_chart_entry', {
+    p_organisation_id: organisationId,
+    p_patient_id: patientId,
+    p_tooth_number: record.toothNumberFdi,
+    p_surfaces: record.surfaces,
+    p_finding_type: conditionToFinding[record.condition] || 'other',
+    p_description: JSON.stringify({ condition: record.condition, material: record.material || '', notes: record.notes || '' }),
   });
   if (error) throw error;
 };
