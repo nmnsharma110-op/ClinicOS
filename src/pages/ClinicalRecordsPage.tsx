@@ -4,7 +4,7 @@
  * ClinicOS Clinical Records & Odontogram Interface
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileHeart,
   ShieldCheck,
@@ -46,6 +46,12 @@ export const ClinicalRecordsPage: React.FC = () => {
   const [treatmentProvided, setTreatmentProvided] = useState('');
 
   const activePatient = patients.find((p) => p.id === selectedPatientId) || patients[0];
+
+  useEffect(() => {
+    if (patients.length && !patients.some(patient => patient.id === selectedPatientId)) {
+      setSelectedPatientId(patients[0].id);
+    }
+  }, [patients, selectedPatientId]);
   const patientRecords = clinicalRecords.filter((cr) => cr.patientId === activePatient?.id);
 
   const handleSignNote = async (recordId: string) => {
@@ -110,10 +116,12 @@ export const ClinicalRecordsPage: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-xs font-semibold text-slate-700">Patient Chart:</span>
           <select
-            value={selectedPatientId}
+            value={activePatient?.id || ''}
             onChange={(e) => setSelectedPatientId(e.target.value)}
+            disabled={patients.length === 0}
             className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 font-semibold"
           >
+            {patients.length === 0 && <option value="">{clinicalRecordsLoading ? 'Loading patients…' : 'No patients registered'}</option>}
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.firstName} {p.lastName} · {p.chartNumber}
@@ -145,11 +153,11 @@ export const ClinicalRecordsPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900">Encounter Notes & Diagnoses</h3>
             <p className="text-xs text-slate-500">
-              Charted history for {activePatient.firstName} {activePatient.lastName} ({activePatient.chartNumber})
+              {activePatient ? `Charted history for ${activePatient.firstName} ${activePatient.lastName} (${activePatient.chartNumber})` : 'Select a patient to view clinical history'}
             </p>
           </div>
 
-          {!isDraftingNewNote && (
+          {!isDraftingNewNote && activePatient && (
             <button
               onClick={() => setIsDraftingNewNote(true)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
@@ -161,7 +169,7 @@ export const ClinicalRecordsPage: React.FC = () => {
         </div>
 
         {/* Draft New Note Form */}
-        {isDraftingNewNote && (
+        {isDraftingNewNote && activePatient && (
           <form onSubmit={handleSaveDraft} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4 text-xs animate-in fade-in">
             <div className="flex items-center justify-between font-bold text-slate-900 border-b border-slate-200 pb-2">
               <span>New Clinical Encounter Draft</span>
