@@ -36,7 +36,7 @@ begin
     raise exception 'Patient does not belong to this clinic.';
   end if;
 
-  if p_finding_type not in ('healthy','cavity','filling','crown','root_canal','implant','missing','other') then
+  if p_finding_type not in ('healthy','cavity','filling','crown','missing','implant','root_canal','fracture','extraction_needed','other') then
     raise exception 'Invalid dental finding type.';
   end if;
 
