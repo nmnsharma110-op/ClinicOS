@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients, updateClinicPatientContact, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientContact, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -425,13 +425,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const current = patients.find((patient) => patient.id === patientId);
       if (!current) throw new Error('Patient not found in the active clinic.');
       const merged = { ...current, ...updates };
-      if (updates.phone !== undefined || updates.email !== undefined || updates.address !== undefined) {
-        await updateClinicPatientContact(organisationId, patientId, {
-          phone: merged.phone,
-          email: merged.email,
-          address: merged.address,
-        });
-      }
+      await updateClinicPatientRecord(organisationId, patientId, merged);
     }
     setPatients((prev) =>
       prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p))
