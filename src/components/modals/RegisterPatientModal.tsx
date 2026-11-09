@@ -67,10 +67,10 @@ export const RegisterPatientModal: React.FC = () => {
   const [electronicCommConsent, setElectronicCommConsent] = useState(true);
   const [insuranceAssignmentConsent, setInsuranceAssignmentConsent] = useState(true);
 
-  if (!isNewPatientOpen) return null;
-
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+
+  if (!isNewPatientOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
