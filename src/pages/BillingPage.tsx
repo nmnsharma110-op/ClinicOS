@@ -4,7 +4,7 @@
  * ClinicOS Billing, Invoices & CDAnet Claims
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Receipt,
   Plus,
@@ -51,6 +51,10 @@ export const BillingPage: React.FC = () => {
   const [invDesc, setInvDesc] = useState('Recall Exam & Scaling');
   const [invAmount, setInvAmount] = useState(304.50);
 
+  useEffect(() => {
+    if (patients.length && !patients.some(patient => patient.id === invPatientId)) setInvPatientId(patients[0].id);
+  }, [patients, invPatientId]);
+
   const displayedInvoices = invoices.filter((inv) => {
     const matchesLoc = selectedLocationId === 'all' || inv.locationId === selectedLocationId;
     const matchesStatus = statusFilter === 'All' || inv.status === statusFilter;
@@ -88,7 +92,7 @@ export const BillingPage: React.FC = () => {
     const pat = patients.find((p) => p.id === invPatientId);
     if (!pat) return;
 
-    const locId = pat.assignedLocationId || 'loc-toronto';
+    const locId = pat.assignedLocationId && pat.assignedLocationId !== 'all' ? pat.assignedLocationId : '';
     try {
     await createInvoice({
       patientId: pat.id,
@@ -140,6 +144,7 @@ export const BillingPage: React.FC = () => {
         </div>
 
         <button
+          disabled={!patients.length}
           onClick={() => setIsNewInvoiceOpen(true)}
           className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors shrink-0"
         >
