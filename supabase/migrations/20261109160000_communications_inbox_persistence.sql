@@ -102,3 +102,25 @@ BEGIN
 END; $$;
 GRANT EXECUTE ON FUNCTION public.send_clinic_message(uuid,uuid,text,text,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_conversation_human_takeover(uuid,uuid,boolean) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.create_patient_conversation(
+  p_organisation_id uuid, p_patient_id uuid, p_channel text
+) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v_id uuid;
+BEGIN
+  IF NOT public.is_org_member(p_organisation_id) THEN RAISE EXCEPTION 'Clinic membership required'; END IF;
+  IF p_channel NOT IN ('sms','whatsapp','email','webchat') THEN RAISE EXCEPTION 'Unsupported communication channel'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.patients WHERE id=p_patient_id AND organisation_id=p_organisation_id) THEN
+    RAISE EXCEPTION 'Patient does not belong to this clinic';
+  END IF;
+  SELECT id INTO v_id FROM public.patient_conversations
+    WHERE organisation_id=p_organisation_id AND patient_id=p_patient_id AND channel=p_channel AND status='Open'
+    ORDER BY updated_at DESC LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+  INSERT INTO public.patient_conversations(organisation_id,patient_id,channel)
+    VALUES(p_organisation_id,p_patient_id,p_channel) RETURNING id INTO v_id;
+  RETURN v_id;
+END; $$;
+GRANT EXECUTE ON FUNCTION public.create_patient_conversation(uuid,uuid,text) TO authenticated;
