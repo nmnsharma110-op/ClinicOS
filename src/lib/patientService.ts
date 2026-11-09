@@ -84,7 +84,7 @@ export const listClinicPatients = async (organisationId: string): Promise<Patien
   if (!supabase) throw new Error('Supabase is not configured.');
   const { data, error } = await supabase
     .from('patients')
-    .select('*, patient_medical_history(medical_conditions, allergies, current_medications, medical_alerts, additional_notes)')
+    .select('*, patient_medical_history(medical_conditions, allergies, current_medications, medical_alerts, additional_notes, smoking_status, pre_medication_required, physician_name, physician_phone)')
     .eq('organisation_id', organisationId)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -216,7 +216,7 @@ export const listClinicStaff = async (organisationId: string): Promise<StaffMemb
     .select('id,full_name,email,phone').in('id', ids);
   if (profileError) throw profileError;
   const profileById = new Map((profiles || []).map((p: any) => [p.id, p]));
-  return (memberships || []).filter((m: any) => ['owner','admin','dentist','receptionist','staff'].includes(m.role))
+  return (memberships || []).filter((m: any) => ['owner','admin','dentist','staff'].includes(m.role))
     .map((m: any) => {
       const p: any = profileById.get(m.user_id) || {};
       const role = m.role === 'dentist' ? 'Dentist' : m.role === 'receptionist' ? 'Receptionist' : m.role === 'admin' || m.role === 'owner' ? 'Org Administrator' : 'Clinic Manager';
@@ -270,16 +270,49 @@ export const listClinicAppointments = async (organisationId: string): Promise<Ap
   });
 };
 
+const clinicWallTimeToUtc = (date: string, time: string, timeZone: string): Date => {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(date);
+  const clock = /^(\\d{2}):(\\d{2})$/.exec(time);
+  if (!match || !clock) throw new Error('Enter a valid appointment date and time.');
+  const desired = {
+    year: Number(match[1]), month: Number(match[2]), day: Number(match[3]),
+    hour: Number(clock[1]), minute: Number(clock[2]),
+  };
+  if (desired.hour > 23 || desired.minute > 59) throw new Error('Enter a valid appointment time.');
+  const targetUtc = Date.UTC(desired.year, desired.month - 1, desired.day, desired.hour, desired.minute);
+  let candidate = targetUtc;
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(candidate))
+      .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])) as Record<string, number>;
+    const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const difference = targetUtc - represented;
+    if (difference === 0) return new Date(candidate);
+    candidate += difference;
+  }
+  throw new Error('That local time does not exist in the clinic timezone because of a daylight-saving change. Choose another time.');
+};
+
 export const createClinicAppointment = async (organisationId: string, appointment: Omit<Appointment, 'id'>): Promise<Appointment> => {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) throw new Error('Please sign in again before booking.');
-  const startAt = new Date(`${appointment.date}T${appointment.startTime}:00`);
-  const endAt = new Date(`${appointment.date}T${appointment.endTime}:00`);
-  if (!Number.isFinite(startAt.getTime()) || !Number.isFinite(endAt.getTime()) || endAt <= startAt) {
-    throw new Error('Please enter a valid appointment date and time range.');
+  const { data: location, error: locationError } = await supabase.from('locations')
+    .select('timezone').eq('id', appointment.locationId).eq('organisation_id', organisationId).single();
+  if (locationError) throw locationError;
+  const clinicTimeZone = location.timezone || 'America/Toronto';
+  let startAt: Date, endAt: Date;
+  try {
+    startAt = clinicWallTimeToUtc(appointment.date, appointment.startTime, clinicTimeZone);
+    endAt = clinicWallTimeToUtc(appointment.date, appointment.endTime, clinicTimeZone);
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('Invalid clinic appointment time.');
   }
+  if (endAt <= startAt) throw new Error('Appointment end time must be after its start time.');
   const payload = {
     organisation_id: organisationId, location_id: appointment.locationId,
     patient_id: appointment.patientId, practitioner_id: appointment.practitionerId || null,
