@@ -271,7 +271,7 @@ export const ClinicalRecordsPage: React.FC = () => {
                         <Lock className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Digitally Signed & Locked</span>
                       </div>
-                    ) : (
+                    ) : currentStaff.role === 'Dentist' ? (
                       <button
                         onClick={() => handleSignNote(cr.id)}
                         disabled={signingRecordId === cr.id}
@@ -280,7 +280,7 @@ export const ClinicalRecordsPage: React.FC = () => {
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Sign & Lock Note (Dentist Sign-off)</span>
                       </button>
-                    )}
+                    ) : <span className="text-[11px] text-slate-500">Awaiting dentist sign-off</span>}
                   </div>
                 </div>
 
