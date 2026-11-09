@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients, updateClinicPatientContact, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientContact, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -96,7 +96,7 @@ interface ClinicContextType {
   filteredAppointments: Appointment[];
   createAppointment: (appt: Omit<Appointment, 'id'>) => Promise<Appointment>;
   updateAppointmentStatus: (id: string, status: AppointmentStatus) => Promise<void>;
-  updateAppointment: (id: string, updates: Partial<Appointment>) => void;
+  updateAppointment: (id: string, updates: Partial<Appointment>) => Promise<void>;
   cancelAppointment: (id: string, reason?: string) => void;
 
   // Odontogram & Clinical Records
@@ -461,16 +461,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast('info', 'Status Updated', `Appointment marked as ${status}`);
   };
 
-  const updateAppointment = (id: string, updates: Partial<Appointment>) => {
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, ...updates } : a))
-    );
+  const updateAppointment = async (id: string, updates: Partial<Appointment>) => {
+    const existing = appointments.find((appointment) => appointment.id === id);
+    if (!existing) throw new Error('Appointment could not be found.');
+    const updated = { ...existing, ...updates };
+    if (organisationId) await persistClinicAppointment(organisationId, updated);
+    setAppointments((prev) => prev.map((appointment) => appointment.id === id ? updated : appointment));
     addAuditLog('Appointment Rescheduled/Modified', 'Patient CRM', `Updated appointment ${id}`);
     showToast('success', 'Appointment Updated', 'Changes saved successfully.');
   };
 
-  const cancelAppointment = (id: string, reason?: string) => {
-    updateAppointmentStatus(id, 'Cancelled');
+  const cancelAppointment = async (id: string, reason?: string) => {
+    await updateAppointmentStatus(id, 'Cancelled');
     addAuditLog('Appointment Cancelled', 'Patient CRM', `Cancelled appointment ${id}. Reason: ${reason || 'Patient request'}`);
     showToast('warning', 'Appointment Cancelled', 'Slot freed in calendar.');
   };
