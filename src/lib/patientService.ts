@@ -481,7 +481,7 @@ export const listClinicClinicalRecords = async (organisationId: string): Promise
     chiefComplaint: row.chief_complaint || '',
     subjectiveNotes: row.subjective_notes || '',
     objectiveFindings: row.objective_findings || row.examination_notes || '',
-    assessmentDiagnoses: row.assessment_diagnoses?.length ? row.assessment_diagnoses : (row.diagnosis_notes || '').split('\\n').filter(Boolean),
+    assessmentDiagnoses: row.assessment_diagnoses?.length ? row.assessment_diagnoses : (row.diagnosis_notes || '').split('\n').filter(Boolean),
     treatmentProvided: row.treatment_provided || row.treatment_notes || '',
     isSigned: Boolean(row.is_signed), signedBy: row.signer_name || '',
     signedAt: row.signed_at || undefined, digitalSignatureHash: row.signature_hash ? `SHA256:${row.signature_hash}` : undefined,
