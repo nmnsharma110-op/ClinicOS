@@ -5,7 +5,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { createClinicPatient, listClinicPatients, updateClinicPatientContact, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
+import { createClinicPatient, listClinicPatients, updateClinicPatientRecord, listClinicLocations, listClinicStaff, listClinicAppointments, createClinicAppointment, updateClinicAppointment as persistClinicAppointment, updateClinicAppointmentStatus as persistClinicAppointmentStatus } from '../lib/patientService';
 import {
   ClinicLocation,
   StaffMember,
@@ -97,7 +97,7 @@ interface ClinicContextType {
   createAppointment: (appt: Omit<Appointment, 'id'>) => Promise<Appointment>;
   updateAppointmentStatus: (id: string, status: AppointmentStatus) => Promise<void>;
   updateAppointment: (id: string, updates: Partial<Appointment>) => Promise<void>;
-  cancelAppointment: (id: string, reason?: string) => void;
+  cancelAppointment: (id: string, reason?: string) => Promise<void>;
 
   // Odontogram & Clinical Records
   toothRecords: Record<string, ToothRecord[]>;
