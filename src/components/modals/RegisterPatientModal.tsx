@@ -20,7 +20,10 @@ export const RegisterPatientModal: React.FC = () => {
     setActivePage,
   } = useClinic();
 
-  const defaultLoc = selectedLocationId === 'all' ? 'loc-toronto' : selectedLocationId;
+  const defaultLoc = selectedLocationId === 'all' ? (locations[0]?.id || '') : selectedLocationId;
+  const resolvedAssignedLocationId = locations.some((location) => location.id === assignedLocationId)
+    ? assignedLocationId
+    : locations[0]?.id || '';
 
   // Personal Information
   const [firstName, setFirstName] = useState('');
@@ -92,7 +95,7 @@ export const RegisterPatientModal: React.FC = () => {
         province: province || 'ON',
         postalCode,
       },
-      assignedLocationId,
+      assignedLocationId: resolvedAssignedLocationId,
       preferredChannel,
       status: 'New Patient',
       emergencyContact: {
@@ -268,7 +271,7 @@ export const RegisterPatientModal: React.FC = () => {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Assigned Clinic</label>
                 <select
-                  value={assignedLocationId}
+                  value={resolvedAssignedLocationId}
                   onChange={(e) => setAssignedLocationId(e.target.value)}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800"
                 >
