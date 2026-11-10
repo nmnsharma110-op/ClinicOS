@@ -71,11 +71,11 @@ jobs:
       - name: Ask AI to prepare a constrained patch
         if: steps.baseline.outcome == 'failure'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          MODEL: gpt-4.1-mini
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: gemini-3.8-flash
         run: |
-          if [ -z "$OPENAI_API_KEY" ]; then
-            echo "::error::OPENAI_API_KEY secret is not configured. AI repair cannot run."
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY secret is not configured. AI repair cannot run."
             exit 1
           fi
           python - <<'PY'
@@ -101,10 +101,11 @@ jobs:
           Failed CI logs:
           {logs}
           """
-          payload={"model":os.getenv("MODEL","gpt-4.1-mini"),"messages":[{"role":"system","content":"Return only a safe unified diff or NO_SAFE_PATCH."},{"role":"user","content":prompt}],"temperature":0.1}
-          req=urllib.request.Request("https://api.openai.com/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"],"Content-Type":"application/json"})
-          with urllib.request.urlopen(req,timeout=120) as response: result=json.load(response)
-          patch=result["choices"][0]["message"]["content"].strip()
+          payload={"systemInstruction":{"parts":[{"text":"You are a senior engineer. Return only a safe unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-3.8-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
+          with urllib.request.urlopen(req,timeout=180) as response: result=json.load(response)
+          parts=result.get("candidates",[{}])[0].get("content",{}).get("parts",[])
+          patch="\\n".join(part.get("text","") for part in parts if part.get("text")).strip()
           if patch.startswith("```"):
               patch=patch.split("\n",1)[1].rsplit("```",1)[0].strip()
           if patch=="NO_SAFE_PATCH" or not patch:
@@ -161,4 +162,4 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          gh issue create --repo "$REPO" --title "AI repair needs attention: CI run $RUN_ID" --body "The automated repair could not safely complete. Check whether the OPENAI_API_KEY secret is configured and inspect the [failed workflow](https://github.com/$REPO/actions/runs/$RUN_ID). Failed commit: $FAILED_SHA. No production deployment or merge was performed." || true
+          gh issue create --repo "$REPO" --title "AI repair needs attention: CI run $RUN_ID" --body "The automated repair could not safely complete. Check whether the GEMINI_API_KEY secret is configured and inspect the [failed workflow](https://github.com/$REPO/actions/runs/$RUN_ID). Failed commit: $FAILED_SHA. No production deployment or merge was performed." || true
