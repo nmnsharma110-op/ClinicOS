@@ -67,7 +67,7 @@ import json, os, subprocess, urllib.request
 from pathlib import Path
 logs=Path('/tmp/failed-logs.txt').read_text(errors='replace')
 baseline=Path('/tmp/baseline.txt').read_text(errors='replace')[-25000:]
-diff=subprocess.run(['git','diff','HEAD~1..HEAD','--','src','e2e','tests'],capture_output=True,text=True).stdout[-18000:]
+diff=subprocess.run(['git','show','--format=','--unified=3',os.environ['FAILED_SHA'],'--','src','e2e','tests'],capture_output=True,text=True).stdout[-18000:]
 prompt=f"""Repair the ClinicOS React/TypeScript application. Return ONLY a unified git diff patch or exactly NO_SAFE_PATCH.
 Rules: only src/, e2e/, tests/ files; never workflows, package files, migrations, RLS, auth/security, secrets, deployment config; never weaken/delete/skip/mock tests; no PHI; smallest safe fix. Patch must apply with git apply.
 Original failed-run diagnostics (credentials redacted):
