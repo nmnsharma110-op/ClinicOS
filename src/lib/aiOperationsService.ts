@@ -105,7 +105,20 @@ export const requestClinicAIProposal = async (organisationId: string, agentCode:
   const { data, error } = await supabase.functions.invoke('clinic-ai-proposal', {
     body: { organisation_id: organisationId, agent_code: agentCode, task },
   });
-  if (error) throw error;
+  if (error) {
+    // Supabase wraps non-2xx Edge Function responses in FunctionsHttpError.
+    // Read the response body so the UI shows the actual provider/auth error.
+    const context = (error as any).context;
+    if (context && typeof context.json === 'function') {
+      try {
+        const payload = await context.json();
+        throw new Error(payload?.detail ? `${payload.error || 'AI request failed'}: ${payload.detail}` : payload?.error || error.message);
+      } catch (bodyError) {
+        if (bodyError instanceof Error && bodyError.message !== error.message) throw bodyError;
+      }
+    }
+    throw error;
+  }
   if (data?.error) throw new Error(data.error);
   if (!data?.proposal) throw new Error('The AI service returned no saved proposal.');
   return data.proposal as ClinicAIProposal;
