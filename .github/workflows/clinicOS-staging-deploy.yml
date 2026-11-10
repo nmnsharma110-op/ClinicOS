@@ -25,6 +25,11 @@ jobs:
         env:
           RENDER_STAGING_DEPLOY_HOOK: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}
           CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_SUPABASE_PROJECT_REF: ${{ secrets.CLINICOS_STAGING_SUPABASE_PROJECT_REF }}
+          CLINICOS_STAGING_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_STAGING_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
         run: |
           test -n "$RENDER_STAGING_DEPLOY_HOOK" || { echo "Missing RENDER_STAGING_DEPLOY_HOOK secret."; exit 1; }
           test -n "$CLINICOS_STAGING_URL" || { echo "Missing CLINICOS_STAGING_URL secret."; exit 1; }
@@ -35,6 +40,16 @@ jobs:
           if [[ "$CLINICOS_STAGING_URL" == *"clinicos-9b98.onrender.com"* ]]; then
             echo "Refusing to deploy to the production ClinicOS URL."
             exit 1
+          fi
+          test -n "$CLINICOS_STAGING_SUPABASE_PROJECT_REF" || { echo "Missing CLINICOS_STAGING_SUPABASE_PROJECT_REF."; exit 1; }
+          if [[ "$CLINICOS_STAGING_SUPABASE_PROJECT_REF" == "exptnponzfjjrqfpcpkz" ]]; then
+            echo "Staging must use a different Supabase project from production."
+            exit 1
+          fi
+          test -n "$CLINICOS_STAGING_TEST_EMAIL" || { echo "Missing CLINICOS_STAGING_TEST_EMAIL."; exit 1; }
+          test -n "$CLINICOS_STAGING_TEST_PASSWORD" || { echo "Missing CLINICOS_STAGING_TEST_PASSWORD."; exit 1; }
+          if [[ "$CLINICOS_E2E_ALLOW_MUTATIONS" == "true" ]]; then
+            test -n "$CLINICOS_E2E_TEST_PATIENT_ID" || { echo "Mutation testing requires a dedicated synthetic staging patient."; exit 1; }
           fi
       - name: Trigger Render staging deployment
         env:
