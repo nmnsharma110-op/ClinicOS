@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   browser:
@@ -45,3 +46,9 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Trigger AI repair on failed development-branch browser tests
+        if: failure() && startsWith(github.ref, 'refs/heads/codex/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run clinicOS-ai-repair.yml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" -f source_sha="${GITHUB_SHA}" -f source_branch="${GITHUB_REF_NAME}" -f source_run_id="${GITHUB_RUN_ID}"
