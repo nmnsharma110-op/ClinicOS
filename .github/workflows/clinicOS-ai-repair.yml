@@ -64,6 +64,9 @@ jobs:
           bun run test
           bun run lint
           bun run build
+          npm install --no-save --legacy-peer-deps @playwright/test
+          npx playwright install --with-deps chromium
+          npx playwright test
 
       - name: Ask AI to prepare a constrained patch
         if: steps.baseline.outcome == 'failure'
@@ -145,7 +148,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git add src/ e2e/ tests/ 2>/dev/null || true
+          git add -A -- src e2e
           git commit -m "fix: AI-assisted CI repair for run $RUN_ID"
           git push origin "$BRANCH"
           gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" --draft --title "AI repair for failed CI run $RUN_ID" --body "Automated, constrained repair generated from CI logs. Baseline checks failed; the patch was applied and local tests, type-check, build, and browser tests passed in the repair workflow. Review the diff before merging. This PR does not deploy or alter production data. Failed commit: $FAILED_SHA"
