@@ -28,25 +28,33 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [organisationName, setOrganisationName] = useState('');
   const [message, setMessage] = useState('');
   const [membershipError, setMembershipError] = useState('');
+  const [membershipLoading, setMembershipLoading] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] = useState(false);
 
   const loadMemberships = useCallback(async (authUser: AuthUser) => {
     if (!supabase) return;
-    const { data, error } = await supabase
-      .from('organisation_members')
-      .select('organisation_id, role, organisations(id, name)')
-      .eq('user_id', authUser.id);
-    if (error) {
-      setMembershipError(error.message || 'Unable to load clinic access.');
-      return;
+    setMembershipLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('organisation_members')
+        .select('organisation_id, role, organisations(id, name)')
+        .eq('user_id', authUser.id);
+      if (error) {
+        setMembershipError(error.message || 'Unable to load clinic access.');
+        return;
+      }
+      setMembershipError('');
+      const rows = (data || []) as unknown as Membership[];
+      setMemberships(rows);
+      const selected = rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === localStorage.getItem('clinicos_active_org')) ? localStorage.getItem('clinicos_active_org')! : '';
+      if (selected) localStorage.setItem('clinicos_active_org', selected);
+      else localStorage.removeItem('clinicos_active_org');
+      setActiveOrg(selected);
+    } catch (error) {
+      setMembershipError(error instanceof Error ? error.message : 'Unable to load clinic access.');
+    } finally {
+      setMembershipLoading(false);
     }
-    setMembershipError('');
-    const rows = (data || []) as unknown as Membership[];
-    setMemberships(rows);
-    const selected = rows.length === 1 ? rows[0].organisation_id : rows.some(row => row.organisation_id === localStorage.getItem('clinicos_active_org')) ? localStorage.getItem('clinicos_active_org')! : '';
-    if (selected) localStorage.setItem('clinicos_active_org', selected);
-    else localStorage.removeItem('clinicos_active_org');
-    setActiveOrg(selected);
   }, [supabase]);
 
   const acceptPendingInvitation = useCallback(async (authUser: AuthUser) => {
@@ -82,19 +90,24 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       const current = data.session?.user as AuthUser | undefined;
+      if (current) setMembershipLoading(true);
       setUser(current || null);
       if (current) {
         await acceptPendingInvitation(current);
         await loadMemberships(current);
+      } else {
+        setMembershipLoading(false);
       }
       if (mounted) setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const current = session?.user as AuthUser | undefined;
+      if (current) setMembershipLoading(true);
       setUser(current || null);
       if (current) {
         setTimeout(() => { if (mounted) void (async () => { await acceptPendingInvitation(current); await loadMemberships(current); })(); }, 0);
       } else {
+        setMembershipLoading(false);
         setMemberships([]);
         setActiveOrg('');
         localStorage.removeItem('clinicos_active_org');
@@ -132,6 +145,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           setPendingConfirmation(true);
           setMessage('Check your email to confirm your account. Then return here and sign in.');
         } else {
+          setMembershipLoading(true);
           setUser(data.user as AuthUser);
           if (data.user) {
             await supabase.from('profiles').upsert({
@@ -146,6 +160,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
+        setMembershipLoading(true);
         setUser(data.user as AuthUser);
         await acceptPendingInvitation(data.user as AuthUser);
         await loadMemberships(data.user as AuthUser);
@@ -257,6 +272,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">Loading your secure workspace…</div>;
+
+  // Do not briefly show the first-clinic setup screen while an authenticated
+  // user's membership query is still in flight. That race looked like a real
+  // missing-membership condition even when Supabase returned an existing row.
+  if (user && membershipLoading) return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">Loading your clinic access…</div>;
 
   if (!user) return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
