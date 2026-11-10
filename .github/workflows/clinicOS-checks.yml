@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   validate:
@@ -25,3 +26,9 @@ jobs:
         run: bun run lint
       - name: Production build
         run: bun run build
+      - name: Trigger AI repair on failed development-branch checks
+        if: failure() && startsWith(github.ref, 'refs/heads/codex/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run clinicOS-ai-repair.yml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" -f source_sha="${GITHUB_SHA}" -f source_branch="${GITHUB_REF_NAME}" -f source_run_id="${GITHUB_RUN_ID}"
