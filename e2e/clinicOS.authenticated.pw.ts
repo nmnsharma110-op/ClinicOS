@@ -5,11 +5,18 @@ const baseUrl = process.env.CLINICOS_BASE_URL || 'https://clinicos-9b98.onrender
 const stagingUrl = process.env.CLINICOS_STAGING_URL;
 const stagingEmail = process.env.CLINICOS_STAGING_TEST_EMAIL;
 const stagingPassword = process.env.CLINICOS_STAGING_TEST_PASSWORD;
+const productionEmail = process.env.CLINICOS_TEST_EMAIL;
+const productionPassword = process.env.CLINICOS_TEST_PASSWORD;
 const isDedicatedStagingTarget = Boolean(
   stagingUrl && new URL(baseUrl).origin === new URL(stagingUrl).origin
 );
+const isProductionReadOnlyTarget = new URL(baseUrl).origin === 'https://clinicos-9b98.onrender.com';
 
-async function signIn(page: Page, loginEmail = stagingEmail, loginPassword = stagingPassword) {
+async function signIn(
+  page: Page,
+  loginEmail = isDedicatedStagingTarget ? stagingEmail : productionEmail,
+  loginPassword = isDedicatedStagingTarget ? stagingPassword : productionPassword
+) {
   test.skip(!loginEmail || !loginPassword, 'Authenticated browser tests require the corresponding test-account secrets.');
 
   const emailInput = page.getByLabel(/Work email/i);
@@ -103,13 +110,19 @@ async function signIn(page: Page, loginEmail = stagingEmail, loginPassword = sta
 }
 
 test.describe('Authenticated ClinicOS workflows', () => {
+  const hasStagingCredentials = isDedicatedStagingTarget && Boolean(stagingEmail && stagingPassword);
+  const hasProductionReadOnlyCredentials = isProductionReadOnlyTarget && Boolean(productionEmail && productionPassword);
   test.skip(
-    !isDedicatedStagingTarget || !stagingEmail || !stagingPassword,
-    'Authenticated browser workflows run only against the explicitly configured staging deployment and staging test account.'
+    !hasStagingCredentials && !hasProductionReadOnlyCredentials,
+    'Read-only authenticated workflows require either the dedicated staging account or the existing production test account.'
   );
 
   test.beforeEach(async ({ page }) => {
-    await signIn(page);
+    await signIn(
+      page,
+      isDedicatedStagingTarget ? stagingEmail : productionEmail,
+      isDedicatedStagingTarget ? stagingPassword : productionPassword
+    );
   });
 
   test('test account reaches the clinic workspace', async ({ page }) => {
