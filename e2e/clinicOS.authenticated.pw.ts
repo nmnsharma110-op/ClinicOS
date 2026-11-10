@@ -10,9 +10,14 @@ async function signIn(page: Page, loginEmail = email, loginPassword = password) 
   const emailInput = page.getByLabel(/Work email/i);
   const passwordInput = page.getByLabel(/Password/i);
 
-  // Record only the membership REST response status and row count. Never log tokens,
-  // email addresses, patient data, request headers or response contents.
+  // Record safe auth/session diagnostics only. Never log tokens, emails, patient data,
+  // request headers or response bodies.
+  let signedInUserId: string | undefined;
   page.on('response', async (response) => {
+    if (response.url().includes('/auth/v1/token') && response.request().method() === 'POST') {
+      const payload = await response.json().catch(() => null);
+      signedInUserId = typeof payload?.user?.id === 'string' ? payload.user.id : undefined;
+    }
     if (!response.url().includes('/rest/v1/organisation_members')) return;
     const status = response.status();
     const payload = await response.json().catch(() => null);
@@ -21,6 +26,23 @@ async function signIn(page: Page, loginEmail = email, loginPassword = password) 
       ? String(payload.code || payload.error || 'none').slice(0, 80)
       : 'none';
     console.log(`[ClinicOS E2E] organisation_members status=${status} rows=${rowCount} error=${errorCode}`);
+  });
+  page.on('request', async (request) => {
+    if (!request.url().includes('/rest/v1/organisation_members')) return;
+    const headers = await request.allHeaders();
+    const bearer = headers.authorization?.replace(/^Bearer\\s+/i, '');
+    let jwtSubPresent = false;
+    let jwtMatchesSignIn = false;
+    if (bearer) {
+      try {
+        const payload = JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url').toString('utf8'));
+        jwtSubPresent = typeof payload.sub === 'string' && payload.sub.length > 0;
+        jwtMatchesSignIn = Boolean(signedInUserId && payload.sub === signedInUserId);
+      } catch {
+        // The token is deliberately never printed or retained.
+      }
+    }
+    console.log(`[ClinicOS E2E] membership request bearer=${Boolean(bearer)} jwt_sub_present=${jwtSubPresent} jwt_matches_signin=${jwtMatchesSignIn}`);
   });
   page.on('requestfailed', (request) => {
     if (request.url().includes('/rest/v1/organisation_members')) {
