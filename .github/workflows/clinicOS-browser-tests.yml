@@ -31,12 +31,20 @@ jobs:
         run: npm install --no-save --legacy-peer-deps @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Require a separate staging test account when targeting staging
+        if: github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL
+        env:
+          STAGING_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          STAGING_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+        run: |
+          test -n "$STAGING_TEST_EMAIL" || { echo "Missing CLINICOS_STAGING_TEST_EMAIL."; exit 1; }
+          test -n "$STAGING_TEST_PASSWORD" || { echo "Missing CLINICOS_STAGING_TEST_PASSWORD."; exit 1; }
       - name: Run browser tests
         id: browser
         continue-on-error: true
         env:
           CI: 'true'
-          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || secrets.CLINICOS_STAGING_URL || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || 'https://clinicos-9b98.onrender.com' }}
           CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
           CLINICOS_TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_EMAIL || secrets.CLINICOS_TEST_EMAIL }}
           CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_PASSWORD || secrets.CLINICOS_TEST_PASSWORD }}
