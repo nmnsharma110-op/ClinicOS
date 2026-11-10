@@ -2,14 +2,13 @@ name: ClinicOS checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/**']
   push:
     branches: [main, 'codex/**']
 
 permissions:
   contents: write
   pull-requests: write
-  issues: write
 
 jobs:
   validate:
@@ -42,7 +41,12 @@ jobs:
           BASE_BRANCH: ${{ github.ref_name }}
           FAILED_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
         run: bash .github/scripts/gemini-repair.sh
-      - name: Preserve failure for pull-request runs without secrets
-        if: (steps.unit.outcome == 'failure' || steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure') && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/codex/'))
-        run: exit 1
+      - name: Preserve original validation failure until a new run passes
+        if: steps.unit.outcome == 'failure' || steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure'
+        run: |
+          echo "A required validation step failed. Any AI-generated repair is isolated in a draft PR and requires review."
+          exit 1
