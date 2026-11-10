@@ -13,8 +13,9 @@ on:
         default: 'https://clinicos-9b98.onrender.com'
 
 permissions:
-  contents: read
-  actions: write
+  contents: write
+  pull-requests: write
+  issues: write
 
 jobs:
   browser:
@@ -30,6 +31,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
+        id: browser
+        continue-on-error: true
         env:
           CI: 'true'
           CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || 'https://clinicos-9b98.onrender.com' }}
@@ -46,9 +49,16 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Trigger AI repair on failed development-branch browser tests
-        if: failure() && startsWith(github.ref, 'refs/heads/codex/')
+      - name: Run Gemini repair for a failed development-branch browser test
+        if: steps.browser.outcome == 'failure' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh workflow run clinicOS-ai-repair.yml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}" -f source_sha="${GITHUB_SHA}" -f source_branch="${GITHUB_REF_NAME}" -f source_run_id="${GITHUB_RUN_ID}"
+          REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.ref_name }}
+          FAILED_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: bash .github/scripts/gemini-repair.sh
+      - name: Preserve failure for pull-request runs without secrets
+        if: steps.browser.outcome == 'failure' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/codex/'))
+        run: exit 1
