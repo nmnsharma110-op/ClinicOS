@@ -1,0 +1,72 @@
+name: ClinicOS staging deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: 'Type deploy to deploy the development branch to the dedicated staging service'
+        required: true
+        type: choice
+        options:
+          - no
+          - deploy
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  deploy-and-verify:
+    if: startsWith(github.ref, 'refs/heads/codex/') && inputs.confirm_deploy == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Validate staging-only configuration
+        env:
+          RENDER_STAGING_DEPLOY_HOOK: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+        run: |
+          test -n "$RENDER_STAGING_DEPLOY_HOOK" || { echo "Missing RENDER_STAGING_DEPLOY_HOOK secret."; exit 1; }
+          test -n "$CLINICOS_STAGING_URL" || { echo "Missing CLINICOS_STAGING_URL secret."; exit 1; }
+          case "$CLINICOS_STAGING_URL" in
+            https://*) ;;
+            *) echo "CLINICOS_STAGING_URL must be an HTTPS URL."; exit 1 ;;
+          esac
+          if [[ "$CLINICOS_STAGING_URL" == *"clinicos-9b98.onrender.com"* ]]; then
+            echo "Refusing to deploy to the production ClinicOS URL."
+            exit 1
+          fi
+      - name: Trigger Render staging deployment
+        env:
+          RENDER_STAGING_DEPLOY_HOOK: ${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}
+        run: curl --fail --silent --show-error --request POST "$RENDER_STAGING_DEPLOY_HOOK" --output /dev/null
+      - name: Wait for staging health check
+        env:
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+        run: |
+          for attempt in $(seq 1 36); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' "$CLINICOS_STAGING_URL" || true)
+            if [[ "$status" == "200" ]]; then
+              echo "Staging returned HTTP 200."
+              exit 0
+            fi
+            echo "Staging not ready yet (HTTP $status), attempt $attempt/36."
+            sleep 10
+          done
+          echo "Staging did not become healthy within six minutes."
+          exit 1
+      - name: Run authenticated Playwright suite against staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+        run: |
+          started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run clinicOS-browser-tests.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" --field target_url="$CLINICOS_STAGING_URL"
+          run_id=""
+          for attempt in $(seq 1 30); do
+            run_id=$(gh run list --repo "${{ github.repository }}" --workflow clinicOS-browser-tests.yml --branch "${{ github.ref_name }}" --event workflow_dispatch --limit 10 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$started_at\")][0].databaseId // empty")
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 2
+          done
+          test -n "$run_id" || { echo "Could not locate the staging browser test run."; exit 1; }
+          gh run watch "$run_id" --repo "${{ github.repository }}" --exit-status
