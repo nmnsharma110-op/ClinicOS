@@ -28,6 +28,8 @@
   },
   "exclude": [
     "dist",
-    "supabase/functions"
+    "supabase/functions",
+    "playwright.config.ts",
+    "e2e"
   ]
 }
