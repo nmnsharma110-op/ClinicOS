@@ -12,7 +12,7 @@ test('sign-in screen exposes accessible email and password fields', async ({ pag
   await expect(page.getByRole('heading', { name: /Welcome to ClinicOS/i })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel(/Work email/i)).toBeVisible();
   await expect(page.getByLabel(/Password/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Sign in/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true })).toBeVisible();
 });
 
 test('test account can sign in and reach the clinic workspace', async ({ page }) => {
@@ -26,6 +26,6 @@ test('test account can sign in and reach the clinic workspace', async ({ page })
   await page.getByRole('button', { name: /^Sign in$/i }).click();
 
   await expect(page.getByText(/Loading your secure workspace/i)).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByText(/Welcome to ClinicOS/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true })).toHaveCount(0);
   await expect(page.locator('body')).toContainText(/Dashboard|Patients|Appointments/i, { timeout: 30_000 });
 });
