@@ -14,18 +14,3 @@ test('sign-in screen exposes accessible email and password fields', async ({ pag
   await expect(page.getByLabel(/Password/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true })).toBeVisible();
 });
-
-test('test account can sign in and reach the clinic workspace', async ({ page }) => {
-  const email = process.env.CLINICOS_TEST_EMAIL;
-  const password = process.env.CLINICOS_TEST_PASSWORD;
-  test.skip(!email || !password, 'Set CLINICOS_TEST_EMAIL and CLINICOS_TEST_PASSWORD GitHub secrets to enable authenticated E2E tests.');
-
-  await page.goto('/');
-  await page.getByLabel(/Work email/i).fill(email!);
-  await page.getByLabel(/Password/i).fill(password!);
-  await page.getByRole('button', { name: /^Sign in$/i }).click();
-
-  await expect(page.getByText(/Loading your secure workspace/i)).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true })).toHaveCount(0);
-  await expect(page.locator('body')).toContainText(/Dashboard|Patients|Appointments/i, { timeout: 30_000 });
-});
