@@ -4,16 +4,16 @@ import type { Page } from '@playwright/test';
 const email = process.env.CLINICOS_TEST_EMAIL;
 const password = process.env.CLINICOS_TEST_PASSWORD;
 
-async function signIn(page: Page) {
-  test.skip(!email || !password, 'Authenticated browser tests require CLINICOS_TEST_EMAIL and CLINICOS_TEST_PASSWORD secrets.');
+async function signIn(page: Page, loginEmail = email, loginPassword = password) {
+  test.skip(!loginEmail || !loginPassword, 'Authenticated browser tests require the corresponding test-account secrets.');
 
   const emailInput = page.getByLabel(/Work email/i);
   const passwordInput = page.getByLabel(/Password/i);
 
   try {
     await page.goto('/');
-    await emailInput.fill(email!);
-    await passwordInput.fill(password!);
+    await emailInput.fill(loginEmail!);
+    await passwordInput.fill(loginPassword!);
     // The tab is also named "Sign in". Target the actual submit button.
     await page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true }).click();
 
@@ -78,17 +78,30 @@ test.describe('Authenticated ClinicOS workflows', () => {
     // This production-safe test deliberately does not click Update Chart.
   });
 
+});
+
+test.describe('Staging-only persistence workflows', () => {
+  const baseUrl = process.env.CLINICOS_BASE_URL || 'https://clinicos-9b98.onrender.com';
+  const stagingUrl = process.env.CLINICOS_STAGING_URL;
+  const patientId = process.env.CLINICOS_E2E_TEST_PATIENT_ID;
+  const stagingEmail = process.env.CLINICOS_STAGING_TEST_EMAIL;
+  const stagingPassword = process.env.CLINICOS_STAGING_TEST_PASSWORD;
+  test.skip(
+    process.env.CLINICOS_E2E_ALLOW_MUTATIONS !== 'true' ||
+    !patientId ||
+    !stagingUrl ||
+    !stagingEmail ||
+    !stagingPassword ||
+    new URL(baseUrl).origin !== new URL(stagingUrl).origin,
+    'Saving chart changes is enabled only with staging credentials, a dedicated staging URL and an explicitly designated synthetic test patient.'
+  );
+
+  test.beforeEach(async ({ page }) => {
+    await signIn(page, stagingEmail, stagingPassword);
+  });
+
   test('staging odontogram changes persist after reload', async ({ page }) => {
-    const baseUrl = process.env.CLINICOS_BASE_URL || 'https://clinicos-9b98.onrender.com';
-    const stagingUrl = process.env.CLINICOS_STAGING_URL;
-    const patientId = process.env.CLINICOS_E2E_TEST_PATIENT_ID;
-    test.skip(
-      process.env.CLINICOS_E2E_ALLOW_MUTATIONS !== 'true' ||
-      !patientId ||
-      !stagingUrl ||
-      new URL(baseUrl).origin !== new URL(stagingUrl).origin,
-      'Saving chart changes is enabled only for a dedicated staging URL and explicitly designated synthetic test patient.'
-    );
+
 
     await page.getByRole('button', { name: 'Clinical Records', exact: true }).click();
     const patientSelect = page.locator('select').filter({ has: page.locator(`option[value="${patientId}"]`) });
