@@ -42,17 +42,15 @@ jobs:
           CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_PASSWORD || secrets.CLINICOS_TEST_PASSWORD }}
           CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
           CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
-        run: npx playwright test
-      - name: Upload sanitized browser diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: clinicOS-playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          if-no-files-found: ignore
-          retention-days: 7
+        run: |
+          set +e
+          npx playwright test 2>&1 | tee /tmp/clinicOS-playwright.log
+          status=${PIPESTATUS[0]}
+          set -e
+          # Keep only test names, source locations and assertion summaries.
+          # Do not export DOM snapshots, screenshots, traces or patient data.
+          grep -E '^[[:space:]]*[0-9]+\\)|^[[:space:]]*[0-9]+ failed|^[[:space:]]*[0-9]+ passed|^[[:space:]]*e2e/|^Error:|^[[:space:]]+at ' /tmp/clinicOS-playwright.log > /tmp/clinicOS-playwright-summary.log || true
+          exit "$status"
       - name: Run Gemini repair for a failed development-branch browser test
         id: repair
         if: steps.browser.outcome == 'failure' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')
