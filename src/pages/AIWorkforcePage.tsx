@@ -4,7 +4,7 @@
  * ClinicOS AI Workforce Command Centre (8 Specialized Practice Agents)
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
   Play,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { AIAgent } from '../types';
+import { ClinicAIProposal, listClinicAIProposals, requestClinicAIProposal, reviewClinicAIProposal } from '../lib/aiOperationsService';
 
 export const AIWorkforcePage: React.FC = () => {
   const {
@@ -38,6 +39,44 @@ export const AIWorkforcePage: React.FC = () => {
   const [selectedAgentId, setSelectedAgentId] = useState<string>(agents[0]?.id || 'agent-1');
   const [simulationPrompt, setSimulationPrompt] = useState('');
   const [isSimulating, setIsSimulating] = useState(false);
+  const [proposals, setProposals] = useState<ClinicAIProposal[]>([]);
+  const [isProposing, setIsProposing] = useState(false);
+  const [proposalError, setProposalError] = useState('');
+  const organisationId = typeof window !== 'undefined' ? localStorage.getItem('clinicos_active_org') : null;
+
+  useEffect(() => {
+    if (!organisationId) return;
+    listClinicAIProposals(organisationId).then(setProposals).catch(() => setProposalError('Could not load proposal history.'));
+  }, [organisationId]);
+
+  const handleRequestProposal = async () => {
+    if (!organisationId || !activeAgent || !simulationPrompt.trim()) return;
+    setIsProposing(true);
+    setProposalError('');
+    try {
+      const proposal = await requestClinicAIProposal(organisationId, activeAgent.code, simulationPrompt.trim());
+      setProposals(current => [proposal, ...current.filter(item => item.id !== proposal.id)]);
+      setSimulationPrompt('');
+      showToast('success', 'AI proposal saved', 'A human must review it. Nothing was executed.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'AI proposal could not be generated.';
+      setProposalError(message);
+      showToast('error', 'Proposal request failed', message);
+    } finally {
+      setIsProposing(false);
+    }
+  };
+
+  const handleReviewProposal = async (proposalId: string, decision: 'approved' | 'rejected') => {
+    if (!organisationId) return;
+    try {
+      await reviewClinicAIProposal(organisationId, proposalId, decision);
+      setProposals(current => current.map(item => item.id === proposalId ? { ...item, status: decision } : item));
+      showToast('success', decision === 'approved' ? 'Proposal approved' : 'Proposal rejected', 'This records a review decision only. It does not execute the proposed steps.');
+    } catch (error) {
+      showToast('error', 'Review could not be saved', error instanceof Error ? error.message : 'Check administrator permissions.');
+    }
+  };
 
   const activeAgent = agents.find((a) => a.id === selectedAgentId) || agents[0];
 
@@ -72,14 +111,15 @@ export const AIWorkforcePage: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
-            <span>Enterprise Autonomous Intelligence</span>
+            <span>AI Operations & Governance</span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             AI Workforce Command Centre
           </h2>
           <p className="text-xs text-slate-500">
-            8 autonomous practice operational agents with human-in-the-loop oversight and Canadian safety governance.
+            Eight configured agent profiles with human review controls.
           </p>
+          <p className="mt-2 text-[11px] text-amber-700">Agents are configuration-only and default to paused. Test runs do not execute real AI actions.</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -126,7 +166,7 @@ export const AIWorkforcePage: React.FC = () => {
                     onClick={() => approveAgentAction(pa.agentId, pa.id)}
                     className="px-3 py-1 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded shadow-xs"
                   >
-                    Approve & Run
+                    Approve (demo only)
                   </button>
                 </div>
               </div>
@@ -220,7 +260,7 @@ export const AIWorkforcePage: React.FC = () => {
                       }}
                       className="text-blue-600 hover:text-blue-800 font-semibold text-[11px] flex items-center gap-1"
                     >
-                      <Sparkles className="w-3 h-3" /> Simulate Task
+                      <Sparkles className="w-3 h-3" /> Record Test Run
                     </button>
                   </div>
                 </div>
@@ -288,23 +328,49 @@ export const AIWorkforcePage: React.FC = () => {
           <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
             <div className="font-semibold text-slate-800 flex items-center gap-1.5">
               <Terminal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Dispatch Custom Simulation Task</span>
+              <span>Generate an AI Task Proposal</span>
             </div>
             <input
               type="text"
               value={simulationPrompt}
               onChange={(e) => setSimulationPrompt(e.target.value)}
-              placeholder={`e.g. Audit Canadian CDA codes for upcoming bookings...`}
+              placeholder={`Describe an administrative workflow. Do not include patient information.`}
               className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800"
             />
+            <p className="text-[10px] text-amber-700">Do not enter patient names, medical details, insurance numbers, or payment information. The AI receives only this task description and the selected agent profile.</p>
             <button
-              onClick={() => handleRunSimulation(activeAgent.id)}
-              disabled={isSimulating}
-              className="w-full py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+              onClick={handleRequestProposal}
+              disabled={isProposing || !organisationId || !simulationPrompt.trim()}
+              className="w-full py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-xs"
             >
               <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-              <span>{isSimulating ? 'Executing Simulation...' : 'Trigger Simulation Event'}</span>
+              <span>{isProposing ? 'Generating Proposal...' : 'Generate Proposal for Review'}</span>
             </button>
+            {proposalError && <p className="text-[10px] text-red-600">{proposalError}</p>}
+          </div>
+
+          <div className="space-y-2 border border-slate-200 rounded-xl p-3">
+            <div className="font-bold text-slate-800">AI Proposals & Human Review</div>
+            {proposals.length === 0 && <p className="text-[10px] text-slate-500">No proposals yet. Generated proposals will appear here.</p>}
+            {proposals.slice(0, 5).map((item) => (
+              <div key={item.id} className="border border-slate-100 rounded-lg p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[11px] text-slate-800">{item.proposal?.title || item.requested_task}</span>
+                  <span className="text-[9px] uppercase font-bold text-slate-500">{item.status.replace('_', ' ')}</span>
+                </div>
+                <p className="text-[10px] text-slate-600">{item.proposal?.summary}</p>
+                {item.proposal?.blocked && <p className="text-[10px] text-red-700">Blocked: {item.proposal.blocked_reason}</p>}
+                {!!item.proposal?.steps?.length && <ol className="list-decimal list-inside text-[10px] text-slate-600 space-y-0.5">{item.proposal.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>}
+                {!!item.proposal?.risks?.length && <p className="text-[10px] text-amber-700">Risks: {item.proposal.risks.join(' · ')}</p>}
+                {item.status === 'pending_review' && (
+                  <div className="flex gap-2 pt-1">
+                    <button onClick={() => handleReviewProposal(item.id, 'approved')} className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">Approve proposal</button>
+                    <button onClick={() => handleReviewProposal(item.id, 'rejected')} className="px-2 py-1 rounded bg-red-50 text-red-700 text-[10px] font-semibold">Reject</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            <p className="text-[9px] text-slate-400">Approval records review only. Proposed steps are not executable from this screen.</p>
           </div>
 
           {/* Activity Feed */}

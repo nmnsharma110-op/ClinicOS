@@ -1,7 +1,7 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * ClinicOS Register Patient Modal
+ * ClinicOS {saving ? 'Saving…' : 'Register Patient'} Modal
  */
 
 import React, { useState } from 'react';
@@ -20,32 +20,36 @@ export const RegisterPatientModal: React.FC = () => {
     setActivePage,
   } = useClinic();
 
-  const defaultLoc = selectedLocationId === 'all' ? 'loc-toronto' : selectedLocationId;
-
+  const defaultLoc = selectedLocationId === 'all' ? (locations[0]?.id || '') : selectedLocationId;
   // Personal Information
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('1990-01-01');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<'Female' | 'Male' | 'Other' | 'Prefer not to say'>('Female');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [street, setStreet] = useState('');
-  const [city, setCity] = useState('Toronto');
-  const [province, setProvince] = useState('ON');
+  const [city, setCity] = useState('');
+  const [province, setProvince] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [assignedLocationId, setAssignedLocationId] = useState(defaultLoc);
+
+  const resolvedAssignedLocationId = locations.some((location) => location.id === assignedLocationId)
+    ? assignedLocationId
+    : locations[0]?.id || '';
+
   const [preferredChannel, setPreferredChannel] = useState<CommunicationChannel>('sms');
 
   // Emergency Contact
   const [emergencyName, setEmergencyName] = useState('');
-  const [emergencyRelation, setEmergencyRelation] = useState('Spouse');
+  const [emergencyRelation, setEmergencyRelation] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
 
   // Medical History
   const [medicalConditions, setMedicalConditions] = useState('');
   const [allergies, setAllergies] = useState('');
   const [medications, setMedications] = useState('');
-  const [smokingStatus, setSmokingStatus] = useState<'Non-smoker' | 'Former smoker' | 'Smoker'>('Non-smoker');
+  const [smokingStatus, setSmokingStatus] = useState<'Not provided' | 'Non-smoker' | 'Former smoker' | 'Smoker'>('Not provided');
   const [preMedication, setPreMedication] = useState(false);
   const [physicianName, setPhysicianName] = useState('');
   const [physicianPhone, setPhysicianPhone] = useState('');
@@ -56,7 +60,7 @@ export const RegisterPatientModal: React.FC = () => {
   const [anxietyLevel, setAnxietyLevel] = useState<'None' | 'Mild' | 'Moderate' | 'Severe'>('None');
 
   // Canadian Insurance
-  const [insuranceProvider, setInsuranceProvider] = useState('Sun Life Financial Canada');
+  const [insuranceProvider, setInsuranceProvider] = useState('');
   const [policyNumber, setPolicyNumber] = useState('');
   const [certificateNumber, setCertificateNumber] = useState('');
   const [coveragePercentage, setCoveragePercentage] = useState(80);
@@ -67,32 +71,38 @@ export const RegisterPatientModal: React.FC = () => {
   const [electronicCommConsent, setElectronicCommConsent] = useState(true);
   const [insuranceAssignmentConsent, setInsuranceAssignmentConsent] = useState(true);
 
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
   if (!isNewPatientOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName || !lastName || !phone) return;
 
-    const newPat = registerPatient({
+    setSaving(true);
+    setSaveError('');
+    try {
+    const newPat = await registerPatient({
       firstName,
       lastName,
       dateOfBirth,
       gender,
       phone,
-      email: email || `${firstName.toLowerCase()}.${lastName.toLowerCase()}@example.ca`,
+      email,
       address: {
-        street: street || '100 University Ave',
+        street,
         city: city || 'Toronto',
         province: province || 'ON',
-        postalCode: postalCode || 'M5J 2H7',
+        postalCode,
       },
-      assignedLocationId,
+      assignedLocationId: resolvedAssignedLocationId,
       preferredChannel,
       status: 'New Patient',
       emergencyContact: {
-        name: emergencyName || 'Emergency Contact',
+        name: emergencyName,
         relationship: emergencyRelation,
-        phone: emergencyPhone || phone,
+        phone: emergencyPhone,
       },
       medicalHistory: {
         conditions: medicalConditions ? medicalConditions.split(',').map((s) => s.trim()) : ['None reported'],
@@ -100,20 +110,20 @@ export const RegisterPatientModal: React.FC = () => {
         medications: medications ? medications.split(',').map((s) => s.trim()) : ['None'],
         smokingStatus,
         preMedicationRequired: preMedication,
-        physicianName: physicianName || 'Dr. Family Physician, MD',
-        physicianPhone: physicianPhone || '(416) 555-0100',
+        physicianName,
+        physicianPhone,
       },
       dentalHistory: {
-        primaryConcern: primaryConcern || 'Comprehensive initial dental examination & hygiene prophylaxis.',
-        previousDentist: previousDentist || 'N/A',
-        flossingFrequency: '3-4 times per week',
-        brushingFrequency: 'Twice daily',
+        primaryConcern,
+        previousDentist,
+        flossingFrequency: '',
+        brushingFrequency: '',
         anxietyLevel,
       },
       insurance: {
         provider: insuranceProvider,
-        policyNumber: policyNumber || `POL-${Math.floor(10000 + Math.random() * 90000)}`,
-        certificateNumber: certificateNumber || `CERT-${Math.floor(100000 + Math.random() * 900000)}`,
+        policyNumber,
+        certificateNumber,
         coveragePercentage,
         annualMaxCad,
         usedAmountCad: 0,
@@ -130,6 +140,11 @@ export const RegisterPatientModal: React.FC = () => {
     setIsNewPatientOpen(false);
     setSelectedPatientId(newPat.id);
     setActivePage('patients');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Patient could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -153,6 +168,7 @@ export const RegisterPatientModal: React.FC = () => {
 
         {/* Modal Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto text-xs">
+          {saveError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{saveError}</div>}
           {/* Section 1: Demographics */}
           <div>
             <h4 className="font-bold text-slate-900 mb-3 flex items-center gap-1.5 text-xs pb-1 border-b border-slate-100">
@@ -256,7 +272,7 @@ export const RegisterPatientModal: React.FC = () => {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Assigned Clinic</label>
                 <select
-                  value={assignedLocationId}
+                  value={resolvedAssignedLocationId}
                   onChange={(e) => setAssignedLocationId(e.target.value)}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800"
                 >
@@ -331,6 +347,7 @@ export const RegisterPatientModal: React.FC = () => {
                   onChange={(e) => setSmokingStatus(e.target.value as any)}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800"
                 >
+                  <option value="Not provided">Not provided</option>
                   <option value="Non-smoker">Non-smoker</option>
                   <option value="Former smoker">Former smoker</option>
                   <option value="Smoker">Active Smoker</option>
@@ -467,10 +484,11 @@ export const RegisterPatientModal: React.FC = () => {
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Register Patient Chart
+              {saving ? "Saving patient…" : "Register Patient Chart"}
             </button>
           </div>
         </form>

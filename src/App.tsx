@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { ClinicProvider, useClinic } from './context/ClinicContext';
+import { AuthGate } from './components/auth/AuthGate';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { DashboardPage } from './pages/DashboardPage';
@@ -86,8 +87,10 @@ const MainAppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <ClinicProvider>
-      <MainAppContent />
-    </ClinicProvider>
+    <AuthGate>
+      <ClinicProvider>
+        <MainAppContent />
+      </ClinicProvider>
+    </AuthGate>
   );
 }

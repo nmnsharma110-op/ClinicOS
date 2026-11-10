@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import { getSupabaseClient } from '../lib/supabase';
 import {
   UserCheck,
   Shield,
@@ -23,10 +24,41 @@ import { StaffRole } from '../types';
 export const StaffPage: React.FC = () => {
   const { staffList, currentStaff, setCurrentStaffId, locations, showToast } = useClinic();
   const [roleFilter, setRoleFilter] = useState<'All' | StaffRole>('All');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'dentist' | 'receptionist' | 'staff' | 'admin'>('staff');
+  const [inviteLink, setInviteLink] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
 
   const filteredStaff = staffList.filter((s) => {
     return roleFilter === 'All' || s.role === roleFilter;
   });
+
+  const createInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const supabase = getSupabaseClient();
+    const organisationId = localStorage.getItem('clinicos_active_org');
+    if (!supabase || !organisationId || !inviteEmail.trim()) {
+      showToast('error', 'Invitation unavailable', 'Your clinic workspace or Supabase connection is missing.');
+      return;
+    }
+    setInviteBusy(true);
+    setInviteLink('');
+    try {
+      const { data, error } = await supabase.rpc('create_organisation_invitation', {
+        p_organisation_id: organisationId,
+        p_email: inviteEmail.trim(),
+        p_role: inviteRole,
+      });
+      if (error) throw error;
+      const link = window.location.origin + window.location.pathname + '?invite=' + encodeURIComponent(data);
+      setInviteLink(link);
+      showToast('success', 'Invitation created', 'Share the secure link with the invited team member. It expires in 7 days.');
+    } catch (error) {
+      showToast('error', 'Could not create invitation', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
 
   const handleSwitchUser = (id: string, name: string) => {
     setCurrentStaffId(id);
@@ -51,6 +83,25 @@ export const StaffPage: React.FC = () => {
           <span>Active Context: {currentStaff.name} ({currentStaff.role})</span>
         </div>
       </div>
+
+      {/* Secure staff invitation */}
+      <form onSubmit={createInvite} className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Invite a team member</h3>
+          <p className="text-xs text-slate-500 mt-1">Create a one-time invitation link for this clinic. Only owners and administrators can issue invitations.</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_180px_auto] gap-2">
+          <input type="email" required value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="team.member@clinic.com" className="rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          <select value={inviteRole} onChange={e => setInviteRole(e.target.value as typeof inviteRole)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white">
+            <option value="staff">Staff</option><option value="receptionist">Receptionist</option><option value="dentist">Dentist</option><option value="admin">Administrator</option>
+          </select>
+          <button disabled={inviteBusy} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{inviteBusy ? 'Creating…' : 'Create invite'}</button>
+        </div>
+        {inviteLink && <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+          <p className="text-xs font-semibold text-slate-700 mb-2">Share this link. It can be used once and expires in 7 days.</p>
+          <div className="flex flex-col sm:flex-row gap-2"><input readOnly value={inviteLink} className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-2 text-xs text-slate-600" /><button type="button" onClick={() => { void navigator.clipboard.writeText(inviteLink); showToast('success', 'Link copied', 'The invitation link is on your clipboard.'); }} className="rounded-md bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">Copy link</button></div>
+        </div>}
+      </form>
 
       {/* Role Filter Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">

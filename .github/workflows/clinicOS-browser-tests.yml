@@ -1,0 +1,83 @@
+name: ClinicOS browser tests
+
+on:
+  push:
+    branches: ['codex/**']
+  pull_request:
+    branches: [main, 'codex/**']
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'ClinicOS deployment URL (use the dedicated staging URL for authenticated/mutating tests)'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright test runner
+        run: npm install --no-save --legacy-peer-deps @playwright/test
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Require a separate staging test account when targeting staging
+        env:
+          TARGET_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || '' }}
+          STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          STAGING_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          STAGING_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+        run: |
+          if [[ -n "$STAGING_URL" && "$TARGET_URL" == "$STAGING_URL" ]]; then
+            test -n "$STAGING_TEST_EMAIL" || { echo "Missing CLINICOS_STAGING_TEST_EMAIL."; exit 1; }
+            test -n "$STAGING_TEST_PASSWORD" || { echo "Missing CLINICOS_STAGING_TEST_PASSWORD."; exit 1; }
+          fi
+      - name: Run browser tests
+        id: browser
+        continue-on-error: true
+        env:
+          CI: 'true'
+          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_EMAIL || secrets.CLINICOS_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_PASSWORD || secrets.CLINICOS_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
+        run: |
+          set +e
+          npx playwright test 2>&1 | tee /tmp/clinicOS-playwright.log
+          status=${PIPESTATUS[0]}
+          set -e
+          # Keep only test names, source locations and assertion summaries.
+          # Do not export DOM snapshots, screenshots, traces or patient data.
+          grep -E '^[[:space:]]*[0-9]+[)]|^[[:space:]]*[0-9]+ failed|^[[:space:]]*[0-9]+ passed|^[[:space:]]*e2e/|^[[:space:]]*Error:|^[[:space:]]+at ' /tmp/clinicOS-playwright.log > /tmp/clinicOS-playwright-summary.log || true
+          exit "$status"
+      - name: Run Gemini repair for a failed development-branch browser test
+        id: repair
+        if: steps.browser.outcome == 'failure' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.ref_name }}
+          FAILED_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          CLINICOS_BASE_URL: 'https://clinicos-9b98.onrender.com'
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
+        run: bash .github/scripts/gemini-repair.sh
+      - name: Preserve the original failing check until the fix is reviewed and rerun
+        if: always() && steps.browser.outcome == 'failure'
+        run: |
+          echo "Browser tests failed. Any AI-generated repair is isolated in a draft PR and requires human review."
+          exit 1

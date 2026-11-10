@@ -85,7 +85,7 @@ export interface Patient {
     conditions: string[];
     allergies: string[];
     medications: string[];
-    smokingStatus: 'Non-smoker' | 'Former smoker' | 'Smoker';
+    smokingStatus: 'Not provided' | 'Non-smoker' | 'Former smoker' | 'Smoker';
     preMedicationRequired: boolean;
     physicianName: string;
     physicianPhone: string;

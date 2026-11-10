@@ -25,6 +25,7 @@ import { PatientProfilePage } from './PatientProfilePage';
 export const PatientsPage: React.FC = () => {
   const {
     filteredPatients,
+    patientsLoading,
     selectedPatientId,
     setSelectedPatientId,
     setPatientProfileTab,
@@ -170,7 +171,9 @@ export const PatientsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {displayedPatients.length === 0 ? (
+              {patientsLoading ? (
+                <tr><td colSpan={10} className="py-8 text-center text-slate-500">Loading clinic patient records…</td></tr>
+              ) : displayedPatients.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-8 text-center text-slate-500">
                     No patients found matching your search and filter criteria.

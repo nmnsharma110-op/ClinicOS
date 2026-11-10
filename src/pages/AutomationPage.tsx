@@ -27,13 +27,13 @@ export const AutomationPage: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-600 mb-1">
-            <span>Autonomous Trigger Engine</span>
+            <span>Workflow Configuration</span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             Workflow Automation Centre
           </h2>
           <p className="text-xs text-slate-500">
-            Event-driven triggers, patient re-care protocols, and automated Canadian compliance tasks.
+            Configure future workflows and record test runs. Background triggers and external actions are not connected.
           </p>
         </div>
       </div>
@@ -62,7 +62,7 @@ export const AutomationPage: React.FC = () => {
                   <div>
                     <h3 className="font-bold text-slate-900 text-sm">{wf.title}</h3>
                     <div className="text-[11px] text-slate-400">
-                      Executed {wf.executionCount} times · Last run: {wf.lastRun}
+                      Test runs: {wf.executionCount} · Last run: {wf.lastRun}
                     </div>
                   </div>
                 </div>

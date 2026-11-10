@@ -4,7 +4,7 @@
  * ClinicOS Book Appointment Modal
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Calendar, Clock, User, Stethoscope, MapPin, DollarSign } from 'lucide-react';
 import { useClinic } from '../../context/ClinicContext';
 
@@ -19,19 +19,27 @@ export const BookAppointmentModal: React.FC = () => {
     createAppointment,
   } = useClinic();
 
-  const defaultLoc = selectedLocationId === 'all' ? 'loc-toronto' : selectedLocationId;
+  const defaultLoc = selectedLocationId === 'all' ? (locations[0]?.id || '') : selectedLocationId;
 
-  const [patientId, setPatientId] = useState(patients[0]?.id || '');
-  const [practitionerId, setPractitionerId] = useState('staff-1');
+  const [patientId, setPatientId] = useState('');
+  const [practitionerId, setPractitionerId] = useState('');
   const [locationId, setLocationId] = useState(defaultLoc);
   const [operatory, setOperatory] = useState('Op 1 - Restorative');
   const [serviceType, setServiceType] = useState('Composite Restoration (1 Surface)');
   const [procedureCode, setProcedureCode] = useState('23111');
-  const [date, setDate] = useState('2026-11-04');
+  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [startTime, setStartTime] = useState('10:00');
   const [durationMinutes, setDurationMinutes] = useState(45);
   const [feeCad, setFeeCad] = useState(245.00);
   const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (!patientId && patients[0]) setPatientId(patients[0].id);
+    if (!practitionerId && staffList[0]) setPractitionerId(staffList[0].id);
+    if ((!locationId || locationId === 'loc-toronto') && locations[0]) setLocationId(locations[0].id);
+  }, [patients, staffList, locations]);
 
   if (!isBookApptOpen) return null;
 
@@ -69,16 +77,18 @@ export const BookAppointmentModal: React.FC = () => {
     return `${String(endHours).padStart(2, '0')}:${String(endMins).padStart(2, '0')}`;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPatient || !selectedPractitioner) return;
-
-    createAppointment({
+    if (!selectedPatient || !activeLocationObj) { setFormError('Select a patient and clinic location first.'); return; }
+    if (staffList.length > 0 && !selectedPractitioner) { setFormError('Select a practitioner.'); return; }
+    setSaving(true); setFormError('');
+    try {
+    await createAppointment({
       patientId: selectedPatient.id,
       patientName: `${selectedPatient.firstName} ${selectedPatient.lastName}`,
       patientPhone: selectedPatient.phone,
-      practitionerId: selectedPractitioner.id,
-      practitionerName: selectedPractitioner.name,
+      practitionerId: selectedPractitioner?.id || '',
+      practitionerName: selectedPractitioner?.name || 'Unassigned',
       locationId,
       operatory,
       serviceType,
@@ -93,6 +103,9 @@ export const BookAppointmentModal: React.FC = () => {
     });
 
     setIsBookApptOpen(false);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Appointment could not be saved.');
+    } finally { setSaving(false); }
   };
 
   return (
@@ -128,6 +141,7 @@ export const BookAppointmentModal: React.FC = () => {
               className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               required
             >
+              {patients.length === 0 && <option value="">No patients available</option>}
               {patients.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.firstName} {p.lastName} · Chart: {p.chartNumber} ({p.phone})
@@ -192,6 +206,7 @@ export const BookAppointmentModal: React.FC = () => {
                 onChange={(e) => setPractitionerId(e.target.value)}
                 className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800"
               >
+                {staffList.length === 0 && <option value="">No clinic members available</option>}
                 {staffList.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({s.role})
@@ -312,6 +327,8 @@ export const BookAppointmentModal: React.FC = () => {
             </div>
           </div>
 
+          {formError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{formError}</p>}
+
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <button
@@ -323,9 +340,10 @@ export const BookAppointmentModal: React.FC = () => {
             </button>
             <button
               type="submit"
+              disabled={saving || patients.length === 0 || locations.length === 0}
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors"
             >
-              Confirm Appointment
+              {saving ? 'Saving…' : 'Confirm Appointment'}
             </button>
           </div>
         </form>

@@ -108,16 +108,20 @@ export const Odontogram: React.FC<OdontogramProps> = ({ patientId, readOnly = fa
     }
   };
 
-  const handleApplyToothChanges = () => {
+  const handleApplyToothChanges = async () => {
     if (!selectedToothFdi) return;
-    updateToothCondition(
+    try {
+      await updateToothCondition(
       patientId,
       selectedToothFdi,
       editCondition,
       editSurfaces,
       editMaterial,
       editNotes
-    );
+      );
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'The dental chart could not be saved.');
+    }
   };
 
   const toggleSurface = (surface: ToothSurface) => {
@@ -138,10 +142,13 @@ export const Odontogram: React.FC<OdontogramProps> = ({ patientId, readOnly = fa
     const label = formatToothNumber(fdiNumber);
 
     return (
-      <div
+      <button
+        type="button"
         key={fdiNumber}
+        aria-label={`Tooth ${label} (FDI ${fdiNumber})`}
+        aria-pressed={isSelected}
         onClick={() => handleSelectTooth(fdiNumber)}
-        className={`flex flex-col items-center cursor-pointer transition-all p-1 rounded-md ${
+        className={`flex flex-col items-center cursor-pointer border-0 bg-transparent transition-all p-1 rounded-md ${
           isSelected
             ? 'bg-blue-100/70 ring-2 ring-blue-600 scale-105 shadow-xs'
             : 'hover:bg-slate-100/80 hover:scale-102'
@@ -214,7 +221,7 @@ export const Odontogram: React.FC<OdontogramProps> = ({ patientId, readOnly = fa
         >
           {condition === 'healthy' ? '' : condition.substring(0, 4)}
         </span>
-      </div>
+      </button>
     );
   };
 
@@ -453,6 +460,7 @@ export const Odontogram: React.FC<OdontogramProps> = ({ patientId, readOnly = fa
                           <button
                             key={surface}
                             type="button"
+                            aria-pressed={editSurfaces.includes(surface)}
                             onClick={() => toggleSurface(surface)}
                             className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize border transition-all ${
                               editSurfaces.includes(surface)

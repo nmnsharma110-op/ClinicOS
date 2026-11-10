@@ -4,7 +4,7 @@
  * ClinicOS Treatment Planning & Canadian Fee Estimates
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileSpreadsheet,
   Plus,
@@ -41,6 +41,10 @@ export const TreatmentPlansPage: React.FC = () => {
   const [newPlanTitle, setNewPlanTitle] = useState('');
   const [newPlanPriority, setNewPlanPriority] = useState<'Routine' | 'Elective' | 'Urgent'>('Routine');
 
+  useEffect(() => {
+    if (patients.length && !patients.some(patient => patient.id === newPlanPatientId)) setNewPlanPatientId(patients[0].id);
+  }, [patients, newPlanPatientId]);
+
   // New Procedure form state
   const [procTooth, setProcTooth] = useState('16');
   const [procCode, setProcCode] = useState('23112');
@@ -51,11 +55,12 @@ export const TreatmentPlansPage: React.FC = () => {
   const activePlan = treatmentPlans.find((tp) => tp.id === selectedPlanId) || treatmentPlans[0];
   const planPatient = patients.find((p) => p.id === activePlan?.patientId);
 
-  const handleCreatePlan = (e: React.FormEvent) => {
+  const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPlanTitle) return;
 
-    const created = createTreatmentPlan({
+    try {
+    const created = await createTreatmentPlan({
       patientId: newPlanPatientId,
       title: newPlanTitle,
       practitionerId: staffList[0]?.id || 'staff-1',
@@ -72,13 +77,15 @@ export const TreatmentPlansPage: React.FC = () => {
     setIsCreatingPlan(false);
     setSelectedPlanId(created.id);
     setNewPlanTitle('');
+    } catch (error) { showToast('error', 'Could not create treatment plan', error instanceof Error ? error.message : 'Please try again.'); }
   };
 
-  const handleAddProcedure = (e: React.FormEvent) => {
+  const handleAddProcedure = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePlan) return;
 
-    addProcedureToPlan(activePlan.id, {
+    try {
+    await addProcedureToPlan(activePlan.id, {
       tooth: procTooth,
       code: procCode,
       description: procDesc,
@@ -91,6 +98,7 @@ export const TreatmentPlansPage: React.FC = () => {
     });
 
     setIsAddingProcedure(false);
+    } catch (error) { showToast('error', 'Could not add procedure', error instanceof Error ? error.message : 'Please try again.'); }
   };
 
   const handlePrintEstimate = () => {
@@ -112,6 +120,7 @@ export const TreatmentPlansPage: React.FC = () => {
         </div>
 
         <button
+          disabled={!patients.length}
           onClick={() => setIsCreatingPlan(true)}
           className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors shrink-0"
         >
@@ -262,7 +271,7 @@ export const TreatmentPlansPage: React.FC = () => {
 
                   {!activePlan.patientApproved ? (
                     <button
-                      onClick={() => updateTreatmentStatus(activePlan.id, 'Approved', true)}
+                      onClick={() => void updateTreatmentStatus(activePlan.id, 'Approved', true).catch(error => showToast('error', 'Could not update plan', error instanceof Error ? error.message : 'Please try again.'))}
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs"
                     >
                       <Check className="w-3.5 h-3.5" />
@@ -441,7 +450,7 @@ export const TreatmentPlansPage: React.FC = () => {
                 <span className="font-semibold text-slate-700">Change Plan Lifecycle Status:</span>
                 <select
                   value={activePlan.status}
-                  onChange={(e) => updateTreatmentStatus(activePlan.id, e.target.value as TreatmentStatus)}
+                  onChange={(e) => void updateTreatmentStatus(activePlan.id, e.target.value as TreatmentStatus).catch(error => showToast('error', 'Could not update plan', error instanceof Error ? error.message : 'Please try again.'))}
                   className="bg-slate-50 border border-slate-200 rounded-md px-3 py-1.5 text-slate-800 font-medium"
                 >
                   <option value="Draft">Draft</option>

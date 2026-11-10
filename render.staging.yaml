@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: clinicos-staging
+    runtime: node
+    region: ohio
+    plan: free
+    branch: codex/clinicOS-audit-and-integration
+    buildCommand: npm install --legacy-peer-deps && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        value: https://jevkuqgzuzouxvffkbjs.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_4tJdC-o5f_ZjLb2rv3mtWw_KSW7DgTm
+      - key: VITE_SUPABASE_URL
+        value: https://jevkuqgzuzouxvffkbjs.supabase.co
+      - key: VITE_SUPABASE_ANON_KEY
+        value: sb_publishable_4tJdC-o5f_ZjLb2rv3mtWw_KSW7DgTm
