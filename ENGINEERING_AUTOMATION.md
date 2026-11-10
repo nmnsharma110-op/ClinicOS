@@ -17,12 +17,13 @@ GitHub Actions is the first automation layer for ClinicOS. All code changes rema
 | `GEMINI_API_KEY` | Gemini-assisted repair |
 | `CLINICOS_TEST_EMAIL` / `CLINICOS_TEST_PASSWORD` | Read-only authenticated browser account for the existing deployed environment |
 | `CLINICOS_STAGING_URL` | Dedicated staging deployment URL |
+| `CLINICOS_STAGING_SUPABASE_PROJECT_REF` | Must identify a Supabase project different from production |
 | `CLINICOS_STAGING_TEST_EMAIL` / `CLINICOS_STAGING_TEST_PASSWORD` | Separate staging-only browser account |
 | `RENDER_STAGING_DEPLOY_HOOK` | Render deploy hook for the staging service only |
 | `CLINICOS_E2E_ALLOW_MUTATIONS` | Must be the literal string `true` to enable staging write tests |
 | `CLINICOS_E2E_TEST_PATIENT_ID` | Synthetic patient reserved exclusively for staging persistence tests |
 
-The staging write test is skipped unless the target origin exactly matches `CLINICOS_STAGING_URL`, the explicit mutation flag is enabled, and a dedicated synthetic patient ID is configured. Do not point staging secrets at production or use a real patient as a fixture.
+The staging deploy workflow refuses the production Render URL and production Supabase project ref. It also requires separate staging test credentials. The staging write test is skipped unless the target origin exactly matches `CLINICOS_STAGING_URL`, the explicit mutation flag is enabled, and a dedicated synthetic patient ID is configured. Do not point staging secrets at production or use a real patient as a fixture.
 
 ## Safe operating rules
 
