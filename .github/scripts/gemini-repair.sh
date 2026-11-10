@@ -25,6 +25,11 @@ for secret in secrets:
 Path("/tmp/failed-logs.txt").write_text(content[-45000:])
 PY
 
+if grep -qi "Invalid login credentials" /tmp/failed-logs.txt; then
+  echo "The configured E2E account was rejected by Supabase. Update CLINICOS_TEST_EMAIL and CLINICOS_TEST_PASSWORD; this is a credential/configuration failure, not a code bug."
+  exit 1
+fi
+
 bun install --frozen-lockfile
 npm install --no-save --legacy-peer-deps @playwright/test
 npx playwright install --with-deps chromium
@@ -54,6 +59,11 @@ for key in ("CLINICOS_TEST_EMAIL", "CLINICOS_TEST_PASSWORD"):
 p.write_text(content[-30000:])
 PY
 
+if grep -qi "Invalid login credentials" /tmp/baseline.txt; then
+  echo "The configured E2E account was rejected by Supabase. Update CLINICOS_TEST_EMAIL and CLINICOS_TEST_PASSWORD; no AI code repair will be attempted."
+  exit 1
+fi
+
 if [ "$T" -eq 0 ] && [ "$L" -eq 0 ] && [ "$B" -eq 0 ] && [ "$P1" -eq 0 ] && [ "$P2" -eq 0 ]; then
   echo "The original browser failure did not reproduce in two authenticated reruns. No code patch was generated; original CI run remains failed for review."
   echo "outcome=flaky" >> "${GITHUB_OUTPUT:-/dev/null}"
@@ -61,7 +71,7 @@ if [ "$T" -eq 0 ] && [ "$L" -eq 0 ] && [ "$B" -eq 0 ] && [ "$P1" -eq 0 ] && [ "$
 fi
 
 python - <<'PY'
-import json, os, subprocess, urllib.request
+import json, os, subprocess, time, urllib.error, urllib.request
 from pathlib import Path
 logs=Path('/tmp/failed-logs.txt').read_text(errors='replace')
 baseline=Path('/tmp/baseline.txt').read_text(errors='replace')[-25000:]
@@ -76,15 +86,32 @@ Recent source diff:
 {diff}
 """
 payload={"systemInstruction":{"parts":[{"text":"Senior software engineer. Output only a unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
-with urllib.request.urlopen(req,timeout=180) as r: data=json.load(r)
+api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+body=json.dumps(payload).encode()
+data=None
+for attempt in range(4):
+    req=urllib.request.Request(api_url,data=body,headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
+    try:
+        with urllib.request.urlopen(req,timeout=180) as response:
+            data=json.load(response)
+        break
+    except urllib.error.HTTPError as error:
+        if error.code not in (429,500,502,503,504) or attempt == 3:
+            raise
+        time.sleep(5 * (2 ** attempt))
+    except urllib.error.URLError:
+        if attempt == 3:
+            raise
+        time.sleep(5 * (2 ** attempt))
 parts=data.get("candidates",[{}])[0].get("content",{}).get("parts",[])
 patch="\n".join(x.get("text","") for x in parts if x.get("text")).strip()
 if patch.startswith("```"): patch=patch.split("\n",1)[1].rsplit("```",1)[0].strip()
 if not patch or patch=="NO_SAFE_PATCH": raise SystemExit("Gemini did not produce a safe patch.")
 headers=[x for x in patch.splitlines() if x.startswith(("--- a/","+++ b/"))]
-if not headers or any(not x[6:].startswith(("src/","e2e/","tests/")) for x in headers):
-    raise SystemExit("Rejected patch outside allowed source/test directories.")
+paths=[line[6:] for line in headers]
+blocked=("src/components/auth/","src/context/","src/lib/","supabase/","server.ts")
+if not paths or any(not path.startswith(("src/","e2e/","tests/")) or path.startswith(blocked) for path in paths):
+    raise SystemExit("Rejected patch outside allowed source/test directories or touching protected auth/data infrastructure.")
 Path("/tmp/repair.patch").write_text(patch+"\n")
 PY
 
