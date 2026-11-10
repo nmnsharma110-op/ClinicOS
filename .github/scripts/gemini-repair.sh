@@ -17,10 +17,8 @@ import os
 from pathlib import Path
 
 secrets = [os.environ.get("CLINICOS_TEST_EMAIL", ""), os.environ.get("CLINICOS_TEST_PASSWORD", "")]
-parts = []
-for path in sorted(Path("test-results").rglob("*.md")) if Path("test-results").exists() else []:
-    parts.append(f"## {path.name}\n{path.read_text(errors='replace')}")
-content = "\n\n".join(parts) or "No local markdown diagnostics were produced."
+summary = Path("/tmp/clinicOS-playwright-summary.log")
+content = summary.read_text(errors="replace") if summary.exists() else "No sanitized Playwright summary was produced."
 for secret in secrets:
     if secret:
         content = content.replace(secret, "[REDACTED]")
