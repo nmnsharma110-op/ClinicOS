@@ -13,6 +13,7 @@ on:
         default: 'https://clinicos-9b98.onrender.com'
 
 permissions:
+  actions: read
   contents: write
   pull-requests: write
   issues: write
@@ -23,6 +24,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
