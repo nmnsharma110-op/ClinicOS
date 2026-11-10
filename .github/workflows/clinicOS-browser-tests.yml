@@ -60,7 +60,7 @@ jobs:
           set -e
           # Keep only test names, source locations and assertion summaries.
           # Do not export DOM snapshots, screenshots, traces or patient data.
-          grep -E '^[[:space:]]*[0-9]+[)]|^[[:space:]]*[0-9]+ failed|^[[:space:]]*[0-9]+ passed|^[[:space:]]*e2e/|^Error:|^[[:space:]]+at ' /tmp/clinicOS-playwright.log > /tmp/clinicOS-playwright-summary.log || true
+          grep -E '^[[:space:]]*[0-9]+[)]|^[[:space:]]*[0-9]+ failed|^[[:space:]]*[0-9]+ passed|^[[:space:]]*e2e/|^[[:space:]]*Error:|^[[:space:]]+at ' /tmp/clinicOS-playwright.log > /tmp/clinicOS-playwright-summary.log || true
           exit "$status"
       - name: Run Gemini repair for a failed development-branch browser test
         id: repair
@@ -77,7 +77,7 @@ jobs:
           CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
         run: bash .github/scripts/gemini-repair.sh
       - name: Preserve the original failing check until the fix is reviewed and rerun
-        if: steps.browser.outcome == 'failure'
+        if: always() && steps.browser.outcome == 'failure'
         run: |
           echo "Browser tests failed. Any AI-generated repair is isolated in a draft PR and requires human review."
           exit 1
