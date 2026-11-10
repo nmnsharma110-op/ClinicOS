@@ -1,6 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
+  // Authenticated sign-in includes Supabase session restoration and clinic membership lookup.
+  // Keep the test budget longer than the explicit 45-second workspace readiness poll.
+  timeout: 90_000,
   testDir: './e2e',
   testMatch: '**/*.pw.ts',
   fullyParallel: false,
