@@ -14,22 +14,42 @@ async function signIn(page: Page, loginEmail = email, loginPassword = password) 
     await page.goto('/');
     await emailInput.fill(loginEmail!);
     await passwordInput.fill(loginPassword!);
-    // The tab is also named "Sign in". Target the actual submit button.
     await page.getByRole('button', { name: 'Sign in to ClinicOS', exact: true }).click();
 
-    await expect.poll(async () => {
-      const workspace = await page.getByRole('button', { name: 'Clinical Records', exact: true }).count();
-      const alert = await page.getByRole('alert').count();
-      const setup = await page.getByRole('heading', { name: 'Create your clinic', exact: true }).count();
-      return workspace > 0 || alert > 0 || setup > 0;
-    }, { timeout: 30_000 }).toBe(true);
+    const workspace = page.getByRole('button', { name: 'Clinical Records', exact: true });
+    const loginAlert = page.getByRole('alert');
+    const accessError = page.getByRole('heading', { name: 'Could not verify clinic access', exact: true });
+    const clinicSetup = page.getByRole('heading', { name: 'Create your clinic', exact: true });
+    const clinicPicker = page.getByRole('heading', { name: 'Choose your clinic', exact: true });
+    const keySetup = page.getByRole('heading', { name: 'Connect ClinicOS to Supabase', exact: true });
 
-    const alert = page.getByRole('alert');
-    if (await alert.count()) {
-      throw new Error(`ClinicOS rejected the test account: ${await alert.innerText()}`);
+    await expect.poll(async () => (
+      await workspace.count() > 0 ||
+      await loginAlert.count() > 0 ||
+      await accessError.count() > 0 ||
+      await clinicSetup.count() > 0 ||
+      await clinicPicker.count() > 0 ||
+      await keySetup.count() > 0
+    ), { timeout: 45_000 }).toBe(true);
+
+    if (await loginAlert.count()) {
+      throw new Error(`ClinicOS sign-in/workspace error: ${(await loginAlert.first().innerText()).slice(0, 500)}`);
+    }
+    if (await accessError.count()) {
+      const detail = await accessError.locator('..').innerText().catch(() => 'No access error detail rendered.');
+      throw new Error(`Authentication succeeded but clinic membership lookup failed: ${detail.slice(0, 700)}`);
+    }
+    if (await clinicSetup.count()) {
+      throw new Error('Authentication succeeded, but this user has no clinic membership. The test requires an existing clinic member.');
+    }
+    if (await clinicPicker.count()) {
+      throw new Error('Authentication succeeded, but this user has multiple clinic memberships and the test has no selected workspace.');
+    }
+    if (await keySetup.count()) {
+      throw new Error('ClinicOS did not initialize its Supabase client. Check the deployed public publishable key configuration.');
     }
 
-    await expect(page.getByRole('button', { name: 'Clinical Records', exact: true })).toBeVisible();
+    await expect(workspace).toBeVisible();
   } finally {
     // Keep test credentials out of Playwright's failure snapshots and reports.
     await emailInput.fill('').catch(() => undefined);
