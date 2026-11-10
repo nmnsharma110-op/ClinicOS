@@ -10,6 +10,24 @@ async function signIn(page: Page, loginEmail = email, loginPassword = password) 
   const emailInput = page.getByLabel(/Work email/i);
   const passwordInput = page.getByLabel(/Password/i);
 
+  // Record only the membership REST response status and row count. Never log tokens,
+  // email addresses, patient data, request headers or response contents.
+  page.on('response', async (response) => {
+    if (!response.url().includes('/rest/v1/organisation_members')) return;
+    const status = response.status();
+    const payload = await response.json().catch(() => null);
+    const rowCount = Array.isArray(payload) ? payload.length : 'non-array';
+    const errorCode = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? String(payload.code || payload.error || 'none').slice(0, 80)
+      : 'none';
+    console.log(`[ClinicOS E2E] organisation_members status=${status} rows=${rowCount} error=${errorCode}`);
+  });
+  page.on('requestfailed', (request) => {
+    if (request.url().includes('/rest/v1/organisation_members')) {
+      console.log(`[ClinicOS E2E] organisation_members request failed: ${request.failure()?.errorText || 'unknown'}`);
+    }
+  });
+
   try {
     await page.goto('/');
     await emailInput.fill(loginEmail!);
