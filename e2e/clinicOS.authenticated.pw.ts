@@ -1,4 +1,5 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 const email = process.env.CLINICOS_TEST_EMAIL;
 const password = process.env.CLINICOS_TEST_PASSWORD;
