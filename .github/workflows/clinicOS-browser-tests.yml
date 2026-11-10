@@ -4,24 +4,23 @@ on:
   push:
     branches: ['codex/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/**']
   workflow_dispatch:
     inputs:
       target_url:
-        description: 'ClinicOS deployment URL'
+        description: 'ClinicOS deployment URL (use the dedicated staging URL for authenticated/mutating tests)'
         required: true
-        default: 'https://clinicos-9b98.onrender.com'
+        type: string
 
 permissions:
   actions: read
   contents: write
   pull-requests: write
-  issues: write
 
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -37,11 +36,14 @@ jobs:
         continue-on-error: true
         env:
           CI: 'true'
-          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || 'https://clinicos-9b98.onrender.com' }}
-          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_TEST_EMAIL }}
-          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
+          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || secrets.CLINICOS_STAGING_URL || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_EMAIL || secrets.CLINICOS_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_PASSWORD || secrets.CLINICOS_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
         run: npx playwright test
-      - name: Upload browser diagnostics
+      - name: Upload sanitized browser diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -50,8 +52,9 @@ jobs:
             playwright-report/
             test-results/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
       - name: Run Gemini repair for a failed development-branch browser test
+        id: repair
         if: steps.browser.outcome == 'failure' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/')
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -60,7 +63,12 @@ jobs:
           BASE_BRANCH: ${{ github.ref_name }}
           FAILED_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
+          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || secrets.CLINICOS_STAGING_URL || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
         run: bash .github/scripts/gemini-repair.sh
-      - name: Preserve failure for pull-request runs without secrets
-        if: steps.browser.outcome == 'failure' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/codex/'))
-        run: exit 1
+      - name: Preserve the original failing check until the fix is reviewed and rerun
+        if: steps.browser.outcome == 'failure'
+        run: |
+          echo "Browser tests failed. Any AI-generated repair is isolated in a draft PR and requires human review."
+          exit 1
