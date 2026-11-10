@@ -1,10 +1,15 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const email = process.env.CLINICOS_TEST_EMAIL;
-const password = process.env.CLINICOS_TEST_PASSWORD;
+const baseUrl = process.env.CLINICOS_BASE_URL || 'https://clinicos-9b98.onrender.com';
+const stagingUrl = process.env.CLINICOS_STAGING_URL;
+const stagingEmail = process.env.CLINICOS_STAGING_TEST_EMAIL;
+const stagingPassword = process.env.CLINICOS_STAGING_TEST_PASSWORD;
+const isDedicatedStagingTarget = Boolean(
+  stagingUrl && new URL(baseUrl).origin === new URL(stagingUrl).origin
+);
 
-async function signIn(page: Page, loginEmail = email, loginPassword = password) {
+async function signIn(page: Page, loginEmail = stagingEmail, loginPassword = stagingPassword) {
   test.skip(!loginEmail || !loginPassword, 'Authenticated browser tests require the corresponding test-account secrets.');
 
   const emailInput = page.getByLabel(/Work email/i);
@@ -98,6 +103,11 @@ async function signIn(page: Page, loginEmail = email, loginPassword = password) 
 }
 
 test.describe('Authenticated ClinicOS workflows', () => {
+  test.skip(
+    !isDedicatedStagingTarget || !stagingEmail || !stagingPassword,
+    'Authenticated browser workflows run only against the explicitly configured staging deployment and staging test account.'
+  );
+
   test.beforeEach(async ({ page }) => {
     await signIn(page);
   });
@@ -141,11 +151,7 @@ test.describe('Authenticated ClinicOS workflows', () => {
 });
 
 test.describe('Staging-only persistence workflows', () => {
-  const baseUrl = process.env.CLINICOS_BASE_URL || 'https://clinicos-9b98.onrender.com';
-  const stagingUrl = process.env.CLINICOS_STAGING_URL;
   const patientId = process.env.CLINICOS_E2E_TEST_PATIENT_ID;
-  const stagingEmail = process.env.CLINICOS_STAGING_TEST_EMAIL;
-  const stagingPassword = process.env.CLINICOS_STAGING_TEST_PASSWORD;
   test.skip(
     process.env.CLINICOS_E2E_ALLOW_MUTATIONS !== 'true' ||
     !patientId ||
