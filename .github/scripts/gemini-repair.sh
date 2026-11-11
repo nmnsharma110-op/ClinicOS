@@ -89,7 +89,7 @@ Recent source diff:
 {diff}
 """
 payload={"systemInstruction":{"parts":[{"text":"Senior software engineer. Output only a unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
 body=json.dumps(payload).encode()
 data=None
 for attempt in range(4):
