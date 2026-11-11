@@ -113,7 +113,7 @@ if not patch or patch=="NO_SAFE_PATCH": raise SystemExit("Gemini did not produce
 headers=[x for x in patch.splitlines() if x.startswith(("--- a/","+++ b/"))]
 paths=[line[6:] for line in headers]
 blocked=("src/components/auth/","src/context/","src/lib/","supabase/","server.ts")
-if not paths or any(not path.startswith(("src/","e2e/","tests/")) or path.startswith(blocked) for path in paths):
+if not paths or any(not path.startswith(("src/","e2e/")) or path.startswith(blocked) or path.startswith("tests/") or path.endswith((".test.ts",".test.tsx",".spec.ts",".spec.tsx")) for path in paths):
     raise SystemExit("Rejected patch outside allowed source/test directories or touching protected auth/data infrastructure.")
 Path("/tmp/repair.patch").write_text(patch+"\n")
 PY
@@ -126,7 +126,7 @@ bun run build
 npx playwright test
 
 if git diff --quiet; then echo "No patch changes after validation."; exit 1; fi
-BRANCH="ai-repair/ci-$RUN_ID"
+BRANCH="ai-repair/ci-$RUN_ID-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git switch -c "$BRANCH"
