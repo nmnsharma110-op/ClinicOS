@@ -81,7 +81,7 @@ jobs:
           bun run build
       - name: Run authenticated browser baseline against staging only
         id: staging_baseline
-        if: steps.baseline.outcome == 'success' && secrets.CLINICOS_STAGING_URL != '' && secrets.CLINICOS_STAGING_TEST_EMAIL != '' && secrets.CLINICOS_STAGING_TEST_PASSWORD != ''
+        if: steps.baseline.outcome == 'success'
         continue-on-error: true
         env:
           CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
@@ -153,7 +153,7 @@ jobs:
           bun run build
 
       - name: Run authenticated browser tests after repair against staging only
-        if: (steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure') && secrets.CLINICOS_STAGING_URL != '' && secrets.CLINICOS_STAGING_TEST_EMAIL != '' && secrets.CLINICOS_STAGING_TEST_PASSWORD != ''
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
           CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
