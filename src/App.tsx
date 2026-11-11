@@ -17,7 +17,7 @@ import { TreatmentPlansPage } from './pages/TreatmentPlansPage';
 import { CommunicationsPage } from './pages/CommunicationsPage';
 import { BillingPage } from './pages/BillingPage';
 import { StaffPage } from './pages/StaffPage';
-import { AIWorkforcePage } from './pages/AIWorkforcePage';
+import { RecallAgentPage } from './pages/RecallAgentPage';
 import { AutomationPage } from './pages/AutomationPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -48,7 +48,7 @@ const MainAppContent: React.FC = () => {
       case 'staff':
         return <StaffPage />;
       case 'ai-workforce':
-        return <AIWorkforcePage />;
+        return <RecallAgentPage />;
       case 'automation':
         return <AutomationPage />;
       case 'analytics':
