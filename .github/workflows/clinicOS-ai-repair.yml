@@ -115,11 +115,11 @@ jobs:
 
           logs=Path('/tmp/failed-logs.txt').read_text(errors='replace')
           status=subprocess.run(['git','status','--short'],capture_output=True,text=True).stdout
-          diff=subprocess.run(['git','diff','HEAD~1..HEAD','--','src','e2e','tests'],capture_output=True,text=True).stdout[-18000:]
+          diff=subprocess.run(['git','diff','HEAD~1..HEAD','--','src','e2e'],capture_output=True,text=True).stdout[-18000:]
           prompt=f"""You are a senior engineer repairing ClinicOS, a React/TypeScript dental clinic SaaS.
           Diagnose the CI failure using the logs and repository state. Return ONLY a unified git diff patch, no markdown fences.
           HARD SAFETY RULES:
-          - Modify ONLY files under src/, e2e/, or tests/.
+          - Modify ONLY files under src/ or e2e/.
           - Never modify workflows, package manifests/lockfiles, migrations, database policies, secrets, deployment config, or auth/security boundaries.
           - Never weaken, delete, skip, or mock a failing test merely to get green.
           - Never use real patient information or introduce PHI.
@@ -133,8 +133,30 @@ jobs:
           {logs}
           """
           payload={"systemInstruction":{"parts":[{"text":"You are a senior engineer. Return only a safe unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-3.8-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
-          with urllib.request.urlopen(req,timeout=180) as response: result=json.load(response)
+          req_data=json.dumps(payload).encode()
+          endpoint="https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-3.8-flash")+":generateContent"
+          result=None
+          for attempt in range(5):
+              req=urllib.request.Request(endpoint,data=req_data,headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=90) as response:
+                      result=json.load(response)
+                  break
+              except urllib.error.HTTPError as error:
+                  detail=error.read().decode("utf-8","replace")[:1200]
+                  if error.code not in (429,500,502,503,504) or attempt == 4:
+                      raise SystemExit(f"Gemini API failed with HTTP {error.code}: {detail}")
+                  retry_after=error.headers.get("Retry-After")
+                  try: delay=max(2,min(60,int(retry_after))) if retry_after else min(60,5*(2**attempt))
+                  except ValueError: delay=min(60,5*(2**attempt))
+                  print(f"Gemini HTTP {error.code}; retrying in {delay}s (attempt {attempt+1}/5).")
+                  time.sleep(delay)
+              except urllib.error.URLError as error:
+                  if attempt == 4: raise SystemExit(f"Gemini network failure after 5 attempts: {error}")
+                  delay=min(60,5*(2**attempt))
+                  print(f"Gemini network error; retrying in {delay}s (attempt {attempt+1}/5).")
+                  time.sleep(delay)
+          if result is None: raise SystemExit("Gemini returned no response after retries.")
           parts=result.get("candidates",[{}])[0].get("content",{}).get("parts",[])
           patch="\n".join(part.get("text","") for part in parts if part.get("text")).strip()
           if patch.startswith("```"):
@@ -187,7 +209,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git add -A -- src e2e tests
+          git add -A -- src e2e
           git commit -m "fix: AI-assisted CI repair for run $RUN_ID"
           git push origin "$BRANCH"
           gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" --draft --title "AI repair for failed CI run $RUN_ID" --body "Automated, constrained repair generated from CI logs. Baseline checks failed; the patch was applied and local tests, type-check, build, and browser tests passed in the repair workflow. Review the diff before merging. This PR does not deploy or alter production data. Failed commit: $FAILED_SHA"
