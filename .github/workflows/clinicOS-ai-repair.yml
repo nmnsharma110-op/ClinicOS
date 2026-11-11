@@ -79,15 +79,27 @@ jobs:
           bun run test
           bun run lint
           bun run build
+      - name: Run authenticated browser baseline against staging only
+        id: staging_baseline
+        if: steps.baseline.outcome == 'success' && secrets.CLINICOS_STAGING_URL != '' && secrets.CLINICOS_STAGING_TEST_EMAIL != '' && secrets.CLINICOS_STAGING_TEST_PASSWORD != ''
+        continue-on-error: true
+        env:
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
+        run: |
           npm install --no-save --legacy-peer-deps @playwright/test
           npx playwright install --with-deps chromium
           npx playwright test
 
       - name: Ask AI to prepare a constrained patch
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          MODEL: gemini-3.8-flash
+          MODEL: gemini-2.5-flash
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::error::GEMINI_API_KEY secret is not configured. AI repair cannot run."
@@ -134,21 +146,28 @@ jobs:
           git apply /tmp/ai-repair.patch
 
       - name: Verify repaired code
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         run: |
           bun run test
           bun run lint
           bun run build
 
-      - name: Run browser smoke tests after repair
-        if: steps.baseline.outcome == 'failure'
+      - name: Run authenticated browser tests after repair against staging only
+        if: (steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure') && secrets.CLINICOS_STAGING_URL != '' && secrets.CLINICOS_STAGING_TEST_EMAIL != '' && secrets.CLINICOS_STAGING_TEST_PASSWORD != ''
+        env:
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
         run: |
           npm install --no-save --legacy-peer-deps @playwright/test
           npx playwright install --with-deps chromium
           npx playwright test
 
       - name: Create repair branch and draft PR
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
