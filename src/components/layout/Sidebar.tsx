@@ -60,7 +60,7 @@ export const Sidebar: React.FC = () => {
     { id: 'staff', label: 'Staff Management', icon: UserCheck },
     {
       id: 'ai-workforce',
-      label: 'AI Workforce',
+      label: 'Patient Recall Agent',
       icon: Bot,
       badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
     },
