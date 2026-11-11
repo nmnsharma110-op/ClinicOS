@@ -142,7 +142,7 @@ jobs:
           if patch=="NO_SAFE_PATCH" or not patch:
               raise SystemExit("AI could not produce a safe patch.")
           lines=[line for line in patch.splitlines() if line.startswith(("+++ b/","--- a/"))]
-          if not lines or any(not (line[6:].startswith(("src/","e2e/","tests/")) or line in ("--- a/","+++ b/")) for line in lines):
+          if not lines or any(not (line[6:].startswith(("src/","e2e/")) or line in ("--- a/","+++ b/")) or line[6:].startswith("tests/") or line[6:].endswith((".test.ts",".test.tsx",".spec.ts",".spec.tsx")) for line in lines):
               raise SystemExit("Rejected patch: it targets files outside the permitted source/test directories.")
           Path('/tmp/ai-repair.patch').write_text(patch+"\n")
           PY
@@ -183,7 +183,7 @@ jobs:
             echo "No source changes were produced."
             exit 1
           fi
-          BRANCH="ai-repair/ci-$RUN_ID"
+          BRANCH="ai-repair/ci-$RUN_ID-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
