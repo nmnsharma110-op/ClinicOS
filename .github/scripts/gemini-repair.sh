@@ -92,20 +92,30 @@ payload={"systemInstruction":{"parts":[{"text":"Senior software engineer. Output
 api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
 body=json.dumps(payload).encode()
 data=None
-for attempt in range(4):
+for attempt in range(5):
     req=urllib.request.Request(api_url,data=body,headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=180) as response:
             data=json.load(response)
         break
     except urllib.error.HTTPError as error:
-        if error.code not in (429,500,502,503,504) or attempt == 3:
-            raise
-        time.sleep(5 * (2 ** attempt))
-    except urllib.error.URLError:
-        if attempt == 3:
-            raise
-        time.sleep(5 * (2 ** attempt))
+        detail=error.read().decode("utf-8","replace")[:2000]
+        retryable=error.code in (429,500,502,503,504)
+        if not retryable or attempt == 4:
+            raise SystemExit(f"Gemini API failed with HTTP {error.code}: {detail}")
+        retry_after=error.headers.get("Retry-After")
+        try:
+            delay=max(2,min(90,int(retry_after))) if retry_after else min(60,5*(2**attempt))
+        except ValueError:
+            delay=min(60,5*(2**attempt))
+        print(f"Gemini returned HTTP {error.code}; retrying in {delay}s (attempt {attempt+1}/5).")
+        time.sleep(delay)
+    except urllib.error.URLError as error:
+        if attempt == 4:
+            raise SystemExit(f"Gemini network request failed after 5 attempts: {error}")
+        delay=min(60,5*(2**attempt))
+        print(f"Gemini network error; retrying in {delay}s (attempt {attempt+1}/5).")
+        time.sleep(delay)
 parts=data.get("candidates",[{}])[0].get("content",{}).get("parts",[])
 patch="\n".join(x.get("text","") for x in parts if x.get("text")).strip()
 if patch.startswith("```"): patch=patch.split("\n",1)[1].rsplit("```",1)[0].strip()
