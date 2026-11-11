@@ -103,7 +103,7 @@ jobs:
         if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          MODEL: gemini-2.5-flash
+          MODEL: gemini-3.8-flash
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::error::GEMINI_API_KEY secret is not configured. AI repair cannot run."
@@ -133,7 +133,7 @@ jobs:
           {logs}
           """
           payload={"systemInstruction":{"parts":[{"text":"You are a senior engineer. Return only a safe unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-2.5-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-3.8-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
           with urllib.request.urlopen(req,timeout=180) as response: result=json.load(response)
           parts=result.get("candidates",[{}])[0].get("content",{}).get("parts",[])
           patch="\n".join(part.get("text","") for part in parts if part.get("text")).strip()
