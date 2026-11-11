@@ -47,10 +47,10 @@ jobs:
         continue-on-error: true
         env:
           CI: 'true'
-          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || 'https://clinicos-9b98.onrender.com' }}
+          CLINICOS_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url || secrets.CLINICOS_STAGING_URL }}
           CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
-          CLINICOS_TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_EMAIL || secrets.CLINICOS_TEST_EMAIL }}
-          CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url == secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_STAGING_TEST_PASSWORD || secrets.CLINICOS_TEST_PASSWORD }}
+          CLINICOS_TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url != secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_TEST_EMAIL || secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && inputs.target_url != secrets.CLINICOS_STAGING_URL && secrets.CLINICOS_TEST_PASSWORD || secrets.CLINICOS_STAGING_TEST_PASSWORD }}
           CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
           CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
         run: |
