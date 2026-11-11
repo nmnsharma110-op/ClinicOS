@@ -57,7 +57,11 @@ export type NavigationPage =
   | 'ai-workforce'
   | 'automation'
   | 'analytics'
-  | 'settings';
+  | 'settings'
+  | 'agents'
+  | 'assistant'
+  | 'tasks'
+  | 'integrations';
 
 interface ToastMessage {
   id: string;
