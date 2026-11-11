@@ -112,7 +112,7 @@ if patch.startswith("```"): patch=patch.split("\n",1)[1].rsplit("```",1)[0].stri
 if not patch or patch=="NO_SAFE_PATCH": raise SystemExit("Gemini did not produce a safe patch.")
 headers=[x for x in patch.splitlines() if x.startswith(("--- a/","+++ b/"))]
 paths=[line[6:] for line in headers]
-blocked=("src/components/auth/","src/context/","src/lib/","supabase/","server.ts")
+blocked=("src/components/auth/","src/context/","src/lib/supabase","src/lib/auth","supabase/","server.ts")
 if not paths or any(not path.startswith(("src/","e2e/")) or path.startswith(blocked) or path.startswith("tests/") or path.endswith((".test.ts",".test.tsx",".spec.ts",".spec.tsx")) for path in paths):
     raise SystemExit("Rejected patch outside allowed source/test directories or touching protected auth/data infrastructure.")
 Path("/tmp/repair.patch").write_text(patch+"\n")
