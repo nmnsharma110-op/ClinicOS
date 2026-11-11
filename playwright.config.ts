@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
+  // Allow Supabase session restoration and clinic membership initialization to finish.
+  timeout: 90_000,
   testDir: './e2e',
   testMatch: '**/*.pw.ts',
   fullyParallel: false,
