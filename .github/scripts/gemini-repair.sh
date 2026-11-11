@@ -6,9 +6,12 @@ set -euo pipefail
 : "${BASE_BRANCH:?}"
 : "${FAILED_SHA:?}"
 : "${RUN_ID:?}"
-: "${CLINICOS_TEST_EMAIL:?Authenticated repair requires CLINICOS_TEST_EMAIL}"
-: "${CLINICOS_TEST_PASSWORD:?Authenticated repair requires CLINICOS_TEST_PASSWORD}"
-export CLINICOS_BASE_URL="${CLINICOS_BASE_URL:-https://clinicos-9b98.onrender.com}"
+: "${CLINICOS_TEST_EMAIL:?Authenticated repair requires the staging test account}"
+: "${CLINICOS_TEST_PASSWORD:?Authenticated repair requires the staging test account password}"
+: "${CLINICOS_STAGING_URL:?Authenticated repair requires CLINICOS_STAGING_URL}"
+: "${CLINICOS_STAGING_URL:?Staging URL is required}"
+export CLINICOS_BASE_URL="${CLINICOS_BASE_URL:-$CLINICOS_STAGING_URL}"
+if [[ "$CLINICOS_BASE_URL" != "$CLINICOS_STAGING_URL" ]]; then echo "Refusing to run AI repair browser tests outside the dedicated staging URL."; exit 1; fi
 
 # The current workflow run is still executing, so GitHub's run-log endpoint is
 # not yet available. Use local Playwright diagnostics and redact credentials.
@@ -86,7 +89,7 @@ Recent source diff:
 {diff}
 """
 payload={"systemInstruction":{"parts":[{"text":"Senior software engineer. Output only a unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+api_url="https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 body=json.dumps(payload).encode()
 data=None
 for attempt in range(4):

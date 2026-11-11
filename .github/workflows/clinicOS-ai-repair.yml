@@ -79,15 +79,31 @@ jobs:
           bun run test
           bun run lint
           bun run build
+      - name: Run authenticated browser baseline against staging only
+        id: staging_baseline
+        if: steps.baseline.outcome == 'success'
+        continue-on-error: true
+        env:
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
+        run: |
+          if [[ -z "$CLINICOS_BASE_URL" || -z "$CLINICOS_TEST_EMAIL" || -z "$CLINICOS_TEST_PASSWORD" ]]; then
+            echo "Staging credentials are not configured; authenticated browser baseline skipped."
+            exit 0
+          fi
           npm install --no-save --legacy-peer-deps @playwright/test
           npx playwright install --with-deps chromium
           npx playwright test
 
       - name: Ask AI to prepare a constrained patch
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          MODEL: gemini-3.8-flash
+          MODEL: gemini-2.5-flash
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::error::GEMINI_API_KEY secret is not configured. AI repair cannot run."
@@ -117,7 +133,7 @@ jobs:
           {logs}
           """
           payload={"systemInstruction":{"parts":[{"text":"You are a senior engineer. Return only a safe unified diff or NO_SAFE_PATCH."}]},"contents":[{"role":"user","parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":12000}}
-          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-3.8-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/"+os.getenv("MODEL","gemini-2.5-flash")+":generateContent",data=json.dumps(payload).encode(),headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"],"Content-Type":"application/json"})
           with urllib.request.urlopen(req,timeout=180) as response: result=json.load(response)
           parts=result.get("candidates",[{}])[0].get("content",{}).get("parts",[])
           patch="\n".join(part.get("text","") for part in parts if part.get("text")).strip()
@@ -134,26 +150,33 @@ jobs:
           git apply /tmp/ai-repair.patch
 
       - name: Verify repaired code
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         run: |
           bun run test
           bun run lint
           bun run build
 
-      - name: Run browser smoke tests after repair
-        if: steps.baseline.outcome == 'failure'
+      - name: Run authenticated browser tests after repair against staging only
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
+        env:
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
+          CLINICOS_E2E_ALLOW_MUTATIONS: ${{ secrets.CLINICOS_E2E_ALLOW_MUTATIONS }}
+          CLINICOS_E2E_TEST_PATIENT_ID: ${{ secrets.CLINICOS_E2E_TEST_PATIENT_ID }}
         run: |
           npm install --no-save --legacy-peer-deps @playwright/test
           npx playwright install --with-deps chromium
           npx playwright test
 
       - name: Create repair branch and draft PR
-        if: steps.baseline.outcome == 'failure'
+        if: steps.baseline.outcome == 'failure' || steps.staging_baseline.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.source_branch || github.event.workflow_run.head_branch }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.source_run_id || github.event.workflow_run.id }}
           FAILED_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
         run: |
           if git diff --quiet; then
@@ -164,7 +187,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git add -A -- src e2e
+          git add -A -- src e2e tests
           git commit -m "fix: AI-assisted CI repair for run $RUN_ID"
           git push origin "$BRANCH"
           gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" --draft --title "AI repair for failed CI run $RUN_ID" --body "Automated, constrained repair generated from CI logs. Baseline checks failed; the patch was applied and local tests, type-check, build, and browser tests passed in the repair workflow. Review the diff before merging. This PR does not deploy or alter production data. Failed commit: $FAILED_SHA"
