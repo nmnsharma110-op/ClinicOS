@@ -41,9 +41,10 @@ jobs:
           BASE_BRANCH: ${{ github.ref_name }}
           FAILED_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
-          CLINICOS_BASE_URL: ${{ 'https://clinicos-9b98.onrender.com' }}
-          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_TEST_EMAIL }}
-          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_TEST_PASSWORD }}
+          CLINICOS_BASE_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_STAGING_URL: ${{ secrets.CLINICOS_STAGING_URL }}
+          CLINICOS_TEST_EMAIL: ${{ secrets.CLINICOS_STAGING_TEST_EMAIL }}
+          CLINICOS_TEST_PASSWORD: ${{ secrets.CLINICOS_STAGING_TEST_PASSWORD }}
         run: bash .github/scripts/gemini-repair.sh
       - name: Preserve original validation failure until a new run passes
         if: steps.unit.outcome == 'failure' || steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure'
